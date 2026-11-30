@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
 use RuntimeException;
 
 /** WHM API 1. Prefer an API token; password login is for accounts that cannot create one. */
-class CpanelModule implements ManagesAccounts, ProvisioningModule, ReportsAccountStatus
+class CpanelModule implements ListsAccounts, ManagesAccounts, ProvisioningModule, ReportsAccountStatus
 {
     use GeneratesUsername;
 
@@ -117,6 +117,18 @@ class CpanelModule implements ManagesAccounts, ProvisioningModule, ReportsAccoun
             'package' => filled($acct['plan'] ?? null) ? (string) $acct['plan'] : null,
             'suspended' => filter_var($acct['suspended'] ?? false, FILTER_VALIDATE_BOOLEAN),
         ];
+    }
+
+    public function accounts(): array
+    {
+        return collect(data_get($this->call('listaccts', ['want' => 'user,domain,suspended'], 120), 'data.acct', []))
+            ->filter(fn ($a) => is_array($a) && filled($a['user'] ?? null))
+            ->map(fn (array $a) => [
+                'username' => (string) $a['user'],
+                'domain' => filled($a['domain'] ?? null) ? strtolower((string) $a['domain']) : null,
+                'suspended' => filter_var($a['suspended'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            ])
+            ->values()->all();
     }
 
     public function terminate(Service $service): void

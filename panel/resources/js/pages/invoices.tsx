@@ -5,7 +5,7 @@ import { api, money } from '../api';
 import { Button, ErrorNote, Field, Input, Modal, PagedTable, QueryState, Status } from '../ui';
 import { ask } from '../dialog';
 
-type Invoice = { id: number; number: string; status: string; currency: string; total: string; due_date: string; paid_at?: string | null; payment_method?: string | null; refunded_at?: string | null; refund_method?: string | null; client: { id: number; name: string; email?: string } };
+type Invoice = { id: number; number: string; status: string; currency: string; total: string; due_date: string; paid_at?: string | null; payment_method?: string | null; refunded_at?: string | null; refund_method?: string | null; client: { id: number; name: string; company?: string | null; email?: string } };
 const dash = <span className="text-slate-400">-</span>;
 /** A timestamp as a date in the same YYYY-MM-DD form as the Due column. */
 const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('en-CA') : dash);
@@ -43,7 +43,7 @@ function InvoiceModal({ id, onClose }: { id: number; onClose: () => void }) {
                 {inv && (
                     <div className="space-y-4">
                         <div className="flex items-start justify-between gap-3">
-                            <div><Link className="table-action-link font-semibold" to={`/admin/clients/${inv.client.id}`}>{inv.client.name}</Link><div className="text-xs text-slate-500">{inv.client.email} - Due {inv.due_date}</div></div>
+                            <div><Link className="table-action-link font-semibold" to={`/admin/clients/${inv.client.id}`}>{inv.client.name}</Link>{inv.client.company && <div className="text-xs font-medium text-slate-700">{inv.client.company}</div>}<div className="text-xs text-slate-500">{inv.client.email} - Due {inv.due_date}</div></div>
                             <Status value={inv.status} />
                         </div>
                         <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200">
@@ -121,13 +121,14 @@ export function InvoicesPage({ mode = 'all' }: { mode?: 'all' | 'paid' | 'unpaid
             <PagedTable<Invoice>
                 url="/invoices"
                 noun={nounMap[mode] ?? 'invoices'}
-                search={{ value: search, onChange: setSearch, placeholder: 'Invoice # or client name...' }}
+                search={{ value: search, onChange: setSearch, placeholder: 'Invoice #, client or company...' }}
                 tabs={mode === 'all' ? { value: status, onChange: setStatus, options: [{ key: '', label: 'All' }, { key: 'unpaid', label: 'Unpaid' }, { key: 'paid', label: 'Paid' }, { key: 'cancelled', label: 'Cancelled' }, { key: 'refunded', label: 'Refunded' }] } : undefined}
                 params={queryParams}
                 empty={emptyMap[mode] ?? 'No invoices found.'}
                 columns={[
                     { header: 'Number', cell: (i) => <Link className="table-action-link font-semibold" to={`${basePath}/${i.id}`}>{i.number}</Link> },
-                    { header: 'Client', cell: (i) => <Link className="hover:text-accent" to={`/admin/clients/${i.client.id}`}>{i.client.name}</Link> },
+                    { header: 'Client', cell: (i) => <Link className="table-action-link font-medium" to={`/admin/clients/${i.client.id}`}>{i.client.name}</Link> },
+                    { header: 'Company Name', cell: (i) => (i.client.company ? <Link className="table-action-link" to={`/admin/clients/${i.client.id}`}>{i.client.company}</Link> : dash) },
                     { header: 'Due', cell: (i) => i.due_date },
                     ...(mode === 'paid' ? [
                         { header: 'Paid', cell: (i: Invoice) => day(i.paid_at) },

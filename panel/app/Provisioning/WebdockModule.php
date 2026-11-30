@@ -16,7 +16,7 @@ use RuntimeException;
  * credential. A product's package is "{locationId}/{profileSlug}". The service's remote_id is the
  * Webdock server slug; its login is a sudo shell user made once the VPS is running.
  */
-class WebdockModule implements ManagesAccounts, ManagesVps, ProvisioningModule
+class WebdockModule implements ListsAccounts, ManagesAccounts, ManagesVps, ProvisioningModule
 {
     use GeneratesUsername;
 
@@ -267,6 +267,18 @@ class WebdockModule implements ManagesAccounts, ManagesVps, ProvisioningModule
                 'aliases' => array_values(array_filter((array) ($s['aliases'] ?? []))),
             ])
             ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values()->all();
+    }
+
+    /** Each VPS counts as one account; a stopped or suspended VPS is not active. */
+    public function accounts(): array
+    {
+        return collect($this->accountServers())
+            ->map(fn (array $s) => [
+                'username' => $s['slug'],
+                'domain' => isset($s['aliases'][0]) ? strtolower((string) $s['aliases'][0]) : null,
+                'suspended' => in_array($s['status'], ['stopped', 'suspended'], true),
+            ])
+            ->values()->all();
     }
 
     /** The shell users on one VPS; the customer's login is one of them. */

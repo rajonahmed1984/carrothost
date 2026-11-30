@@ -1003,7 +1003,18 @@ type NsRow = { host: string; ip: string | null };
 const NS_SLOTS = [0, 1, 2, 3, 4];
 const NS_LABELS = ['Primary', 'Secondary', 'Third', 'Fourth', 'Fifth'];
 
-type ServerRow = { id: number; name: string; module: string; hostname: string; port: number | null; username: string | null; auth_type: string; verify_tls: boolean; max_accounts: number; is_active: boolean; has_credentials?: boolean; ip_address?: string | null; assigned_ips?: string | null; nameservers?: NsRow[] | null; connection_ok?: boolean | null; connection_error?: string | null; connection_checked_at?: string | null; services_count: number; this_month: Cell };
+type ServerRow = { id: number; name: string; module: string; hostname: string; port: number | null; username: string | null; auth_type: string; verify_tls: boolean; max_accounts: number; is_active: boolean; has_credentials?: boolean; ip_address?: string | null; assigned_ips?: string | null; nameservers?: NsRow[] | null; connection_ok?: boolean | null; connection_error?: string | null; connection_checked_at?: string | null; services_count: number; active_services_count?: number; this_month: Cell;
+    can_sync?: boolean; accounts_total?: number | null; accounts_active?: number | null; accounts_suspended?: number | null; accounts_sync_error?: string | null; accounts_synced_at?: string | null;
+    sync_counts?: SyncCounts | null; accounts_sync_report?: SyncReport | null };
+type SyncCounts = { linked: number; missing: number; unlinked: number; mismatched: number };
+type SyncReport = SyncCounts & {
+    matched: number;
+    linked: { service_id: number; domain: string | null; username: string }[];
+    missing: { service_id: number; domain: string | null; username: string | null; status: string }[];
+    unlinked: { username: string; domain: string | null; suspended: boolean }[];
+    mismatched: { service_id: number; domain: string | null; username: string; panel: string; server: string }[];
+    linked_count: number; missing_count: number; unlinked_count: number; mismatched_count: number;
+};
 
 function ServerForm({ server, onClose }: { server: ServerRow | null; onClose: () => void }) {
     const qc = useQueryClient();
@@ -1130,6 +1141,68 @@ function ConnectionStatus({ server, checking }: { server: ServerRow; checking: b
     return <span title={title} className="cursor-help"><Status value={server.connection_ok ? 'connected' : 'not_connected'} /></span>;
 }
 
+type SyncResult = { ok: boolean; message: string; synced_at?: string | null };
+const syncServer = async (id: number) => (await api.post<SyncResult>(`/servers/${id}/sync`)).data;
+
+function SyncButton({ id, onDone }: { id: number; onDone: () => void }) {
+    const sync = useMutation({
+        mutationFn: () => syncServer(id),
+        onSuccess: (r) => alertDialog(r.ok ? r.message : `Sync failed: ${r.message}`),
+        onError: (e) => alertDialog(errorMessage(e)),
+        onSettled: onDone,
+    });
+
+    return <Button variant="link" disabled={sync.isPending} onClick={() => sync.mutate()}>{sync.isPending ? 'Syncing...' : 'Sync'}</Button>;
+}
+
+function SyncAllButton({ onDone }: { onDone: () => void }) {
+    const sync = useMutation({
+        mutationFn: async () => (await api.post<{ ok: boolean; results: { name: string; ok: boolean; message: string }[] }>('/servers/sync')).data,
+        onSuccess: (r) => alertDialog(r.results.length
+            ? r.results.map((x) => `${x.name}: ${x.ok ? x.message : `failed - ${x.message}`}`).join('\n\n')
+            : 'No active server can list its accounts.'),
+        onError: (e) => alertDialog(errorMessage(e)),
+        onSettled: onDone,
+    });
+
+    return (
+        <Button variant="ghost" disabled={sync.isPending} onClick={() => sync.mutate()}>
+            <RefreshCw size={14} className={sync.isPending ? 'animate-spin' : ''} /> {sync.isPending ? 'Syncing...' : 'Sync accounts'}
+        </Button>
+    );
+}
+
+/** Active accounts as the server reported them at the last sync; the panel's count until then. */
+function AccountsCell({ server: s }: { server: ServerRow }) {
+    const max = s.max_accounts ? ` / ${s.max_accounts}` : '';
+    const synced = s.accounts_synced_at && s.accounts_active !== null && s.accounts_active !== undefined;
+    const counts = s.sync_counts;
+    const flags = counts ? [
+        counts.unlinked ? `${counts.unlinked} not in panel` : '',
+        counts.missing ? `${counts.missing} missing on server` : '',
+        counts.mismatched ? `${counts.mismatched} status differs` : '',
+    ].filter(Boolean) : [];
+    const title = [
+        synced ? `On the server: ${s.accounts_active} active, ${s.accounts_suspended ?? 0} suspended, ${s.accounts_total ?? 0} total` : 'Not synced with the server yet',
+        `In the panel: ${s.active_services_count ?? 0} active, ${s.services_count} active or suspended`,
+        synced ? `Synced ${new Date(s.accounts_synced_at as string).toLocaleString()}` : '',
+        s.accounts_sync_error ? `Last sync failed: ${s.accounts_sync_error}` : '',
+    ].filter(Boolean).join('\n');
+
+    return (
+        <div title={title}>
+            <Link to={`/admin/settings/servers-config/${s.id}/accounts`} className="table-action-link font-semibold tabular-nums">
+                {`${synced ? s.accounts_active : (s.active_services_count ?? 0)}${max}`}
+            </Link>
+            <div className="text-[11px] text-slate-500">
+                {synced ? `active · ${s.accounts_suspended ?? 0} suspended` : 'active in panel · not synced'}
+            </div>
+            {flags.length > 0 && <div className="text-[11px] font-medium text-amber-600">{flags.join(' · ')}</div>}
+            {s.accounts_sync_error && <div className="text-[11px] font-medium text-rose-600">Sync failed</div>}
+        </div>
+    );
+}
+
 function TestButton({ id, onDone }: { id: number; onDone: () => void }) {
     const test = useMutation({
         mutationFn: () => testServer(id),
@@ -1141,7 +1214,61 @@ function TestButton({ id, onDone }: { id: number; onDone: () => void }) {
     return <Button variant="link" disabled={test.isPending} onClick={() => test.mutate()}>{test.isPending ? 'Testing...' : 'Test'}</Button>;
 }
 
+function SyncReportPanel({ report }: { report: SyncReport }) {
+    const more = (shown: number, total: number) => total > shown ? <li className="text-slate-400">...and {total - shown} more</li> : null;
+    const sections = [
+        report.unlinked_count > 0 && (
+            <div key="unlinked">
+                <div className="mb-1 font-semibold text-slate-800">On the server, not in the panel ({report.unlinked_count})</div>
+                <ul className="space-y-0.5">
+                    {report.unlinked.map((a) => <li key={a.username}><span className="font-mono">{a.username}</span>{a.domain ? ` · ${a.domain}` : ''}{a.suspended ? ' · suspended' : ''}</li>)}
+                    {more(report.unlinked.length, report.unlinked_count)}
+                </ul>
+            </div>
+        ),
+        report.missing_count > 0 && (
+            <div key="missing">
+                <div className="mb-1 font-semibold text-slate-800">In the panel, not found on the server ({report.missing_count})</div>
+                <ul className="space-y-0.5">
+                    {report.missing.map((m) => <li key={m.service_id}><Link className="table-action-link" to={`/admin/products-services/${m.service_id}`}>{m.domain || `#${m.service_id}`}</Link>{m.username ? ` · ${m.username}` : ''} · {m.status}</li>)}
+                    {more(report.missing.length, report.missing_count)}
+                </ul>
+            </div>
+        ),
+        report.mismatched_count > 0 && (
+            <div key="mismatched">
+                <div className="mb-1 font-semibold text-slate-800">Status differs ({report.mismatched_count})</div>
+                <ul className="space-y-0.5">
+                    {report.mismatched.map((m) => <li key={m.service_id}><Link className="table-action-link" to={`/admin/products-services/${m.service_id}`}>{m.domain || m.username}</Link> · panel {m.panel}, server {m.server}</li>)}
+                    {more(report.mismatched.length, report.mismatched_count)}
+                </ul>
+            </div>
+        ),
+        report.linked_count > 0 && (
+            <div key="linked">
+                <div className="mb-1 font-semibold text-slate-800">Linked by the last sync ({report.linked_count})</div>
+                <ul className="space-y-0.5">
+                    {report.linked.map((l) => <li key={l.service_id}><Link className="table-action-link" to={`/admin/products-services/${l.service_id}`}>{l.domain || `#${l.service_id}`}</Link> · <span className="font-mono">{l.username}</span></li>)}
+                    {more(report.linked.length, report.linked_count)}
+                </ul>
+            </div>
+        ),
+    ].filter(Boolean);
+
+    if (!sections.length) {
+        return <p className="mb-4 text-xs text-emerald-700">All {report.matched} panel accounts match the server.</p>;
+    }
+
+    return (
+        <div className="mb-4 grid gap-4 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 text-xs text-slate-600 md:grid-cols-2">
+            {sections}
+            <p className="text-[11px] text-slate-500 md:col-span-2">The panel decides each service's status. Accounts the panel shows as suspended are suspended on the server by the daily enforcement run.</p>
+        </div>
+    );
+}
+
 export function ServerAccountsPage() {
+    const qc = useQueryClient();
     const { id } = useParams<{ id: string }>();
     const [search, setSearch] = useState('');
     const [status, setStatus] = useState('');
@@ -1219,9 +1346,20 @@ export function ServerAccountsPage() {
                                         {server.services_count}{server.max_accounts ? ` / ${server.max_accounts}` : ''}
                                     </span>
                                 </div>
+                                <div>
+                                    <span className="font-semibold text-slate-800">On server:</span>{' '}
+                                    <span className="font-medium text-slate-900">
+                                        {server.accounts_synced_at
+                                            ? `${server.accounts_active ?? 0} active · ${server.accounts_suspended ?? 0} suspended (synced ${new Date(server.accounts_synced_at).toLocaleString()})`
+                                            : 'Not synced yet'}
+                                    </span>
+                                </div>
                             </div>
+                            {server.can_sync && <SyncButton id={server.id} onDone={() => qc.invalidateQueries({ queryKey: ['server', id] })} />}
                         </div>
                     )}
+                    {server?.accounts_sync_error && <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">Last sync failed: {server.accounts_sync_error}</p>}
+                    {server?.accounts_sync_report && <SyncReportPanel report={server.accounts_sync_report} />}
 
                     <PagedTable<Service>
                         url="/services"
@@ -1330,7 +1468,7 @@ export function ServersPage() {
 
     return (
         <div className="space-y-4">
-            <Card title="Servers Config" action={<Button onClick={() => setEditing('new')}><Plus size={14} /> Add server</Button>}>
+            <Card title="Servers Config" action={<div className="flex flex-wrap gap-2"><SyncAllButton onDone={refresh} /><Button onClick={() => setEditing('new')}><Plus size={14} /> Add server</Button></div>}>
                 <QueryState query={query}>
                     <Table<ServerRow>
                         rows={query.data ?? []}
@@ -1359,25 +1497,13 @@ export function ServersPage() {
                                     </div>
                                 ),
                             },
-                            {
-                                header: 'Accounts',
-                                cell: (s) => (
-                                    <Link
-                                        to={`/admin/settings/servers-config/${s.id}/accounts`}
-                                        className="table-action-link font-medium tabular-nums"
-                                        title={`View accounts on ${s.name}`}
-                                    >
-                                        {`${s.services_count}${s.max_accounts ? ` / ${s.max_accounts}` : ''}`}
-                                    </Link>
-                                ),
-                                align: 'right',
-                            },
+                            { header: 'Accounts', cell: (s) => <AccountsCell server={s} />, align: 'right' },
                             { header: 'Monthly Cost', cell: (s) => <button type="button" className="table-action-link tabular-nums" onClick={() => setCosts(s)}>{Number(s.this_month.cost) > 0 ? money(s.this_month.cost) : 'Set cost'}</button>, align: 'right' },
                             { header: 'Sales This Month', cell: (s) => <span className="tabular-nums">{money(s.this_month.sales)}</span>, align: 'right' },
                             { header: 'Profit This Month', cell: (s) => <Profit value={s.this_month.profit} />, align: 'right' },
                             { header: 'Connection', cell: (s) => <ConnectionStatus server={s} checking={checking.includes(s.id)} /> },
                             { header: 'Status', cell: (s) => <Status value={s.is_active ? 'active' : 'cancelled'} /> },
-                            { header: '', cell: (s) => <div className="flex justify-end gap-3"><TestButton id={s.id} onDone={refresh} /><Link to={`/admin/settings/servers-config/${s.id}/accounts`} className="table-action-link text-xs font-semibold">Accounts</Link><Button variant="link" onClick={() => setCosts(s)}>Costs</Button><Button variant="link" onClick={() => setEditing(s)}>Edit</Button></div>, align: 'right' },
+                            { header: '', cell: (s) => <div className="flex justify-end gap-3"><TestButton id={s.id} onDone={refresh} />{s.can_sync && <SyncButton id={s.id} onDone={refresh} />}<Link to={`/admin/settings/servers-config/${s.id}/accounts`} className="table-action-link text-xs font-semibold">Accounts</Link><Button variant="link" onClick={() => setCosts(s)}>Costs</Button><Button variant="link" onClick={() => setEditing(s)}>Edit</Button></div>, align: 'right' },
                         ]}
                     />
                 </QueryState>

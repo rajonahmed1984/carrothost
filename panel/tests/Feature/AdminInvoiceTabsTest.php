@@ -81,4 +81,22 @@ class AdminInvoiceTabsTest extends TestCase
         $this->postJson("/api/invoices/{$invoice->id}/email", ['template' => 'reminder'])->assertOk()->assertJsonPath('message', 'Email sent to acme@example.com.');
         Mail::assertSent(CustomerNotice::class, fn ($m) => str_contains($m->subjectLine, 'reminder') || str_contains($m->subjectLine, 'Overdue'));
     }
+
+    public function test_invoices_list_includes_client_company_and_searches_by_company(): void
+    {
+        $this->client->update(['company' => 'Acme Hosting Ltd']);
+        $invoice = $this->invoice();
+
+        $this->getJson('/api/invoices?status=unpaid')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $invoice->id)
+            ->assertJsonPath('data.0.client.id', $this->client->id)
+            ->assertJsonPath('data.0.client.name', 'Acme')
+            ->assertJsonPath('data.0.client.company', 'Acme Hosting Ltd');
+
+        $this->getJson('/api/invoices?q=Hosting')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $invoice->id);
+    }
 }

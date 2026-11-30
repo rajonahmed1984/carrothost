@@ -13,6 +13,7 @@ import { TransactionsPage } from './pages/transactions';
 import { DomainsPage, ServicesPage } from './pages/fulfilment';
 import { ProductEditPage, ProductsPage, ServerAccountsPage, ServersPage, TldsPage } from './pages/catalog';
 import { VpsProfitPage } from './pages/vps-profit';
+import { IncomeExpenseReportPage } from './pages/income-expense-report';
 import { RegistrarsPage } from './pages/registrars';
 import { SettingsPage, settings } from './pages/settings';
 import { CustomerArea } from './pages/customer';
@@ -42,12 +43,13 @@ const navSections: { title: string; items: NavItem[] }[] = [
     {
         title: 'Billing',
         items: [
-            { to: '/admin/paid-invoices', label: 'Paid Invoices' },
             { to: '/admin/unpaid-invoices', label: 'Unpaid Invoices', badge: 'unpaid_invoices' },
             { to: '/admin/overdue-invoices', label: 'Overdue Invoices', badge: 'overdue_invoices' },
             { to: '/admin/cancelled-invoices', label: 'Cancelled Invoices' },
             { to: '/admin/refunded-invoices', label: 'Refunded Invoices' },
+            { to: '/admin/paid-invoices', label: 'Paid Invoices' },
             { to: '/admin/transactions', label: 'Transactions' },
+            { to: '/admin/reports', label: 'Income & Expense' },
         ],
     },
     {
@@ -255,6 +257,9 @@ function Shell({ me }: { me: Me }) {
                         <Route path="/admin/refunded-invoices" element={<InvoicesPage mode="refunded" />} />
                         <Route path="/admin/refunded-invoices/:id" element={<InvoicesPage mode="refunded" />} />
                         <Route path="/admin/transactions" element={<TransactionsPage />} />
+                        <Route path="/admin/reports" element={<IncomeExpenseReportPage />} />
+                        <Route path="/admin/income-expense" element={<Navigate to="/admin/reports" replace />} />
+                        <Route path="/admin/profit-report" element={<Navigate to="/admin/reports" replace />} />
                         <Route path="/admin/products-services" element={<ServicesPage />} />
                         <Route path="/admin/products-services/:id" element={<ServiceDetailPage />} />
                         <Route path="/admin/services" element={<Navigate to="/admin/products-services" replace />} />

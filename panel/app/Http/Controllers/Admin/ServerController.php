@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Server;
 use App\Models\ServerCost;
+use App\Services\ServerAccountSync;
 use App\Services\ServerProfit;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -15,25 +16,36 @@ use Throwable;
 
 class ServerController extends Controller
 {
-    public function index(ServerProfit $profit)
+    public function index(ServerProfit $profit, ServerAccountSync $sync)
     {
-        $servers = Server::withCount(['services' => fn ($q) => $q->whereIn('status', ['active', 'suspended'])])->orderBy('name')->get();
+        $servers = Server::withCount([
+            'services' => fn ($q) => $q->whereIn('status', ['active', 'suspended']),
+            'services as active_services_count' => fn ($q) => $q->where('status', 'active'),
+        ])->orderBy('name')->get();
         $month = CarbonImmutable::now()->startOfMonth();
         $report = collect($profit->report($month, $month, true)['servers'])->keyBy('id');
 
         return $servers->map(fn (Server $s) => [
-            ...$s->toArray(),
+            // The full difference lists are on the server's own page; the counts are enough here.
+            ...collect($s->toArray())->except('accounts_sync_report')->all(),
+            'sync_counts' => $this->syncCounts($s),
+            'can_sync' => $sync->supports($s),
             'has_credentials' => $s->credentials !== null && $s->credentials !== '',
             'this_month' => $report[$s->id]['months'][$month->format('Y-m')] ?? ['cost' => '0.00', 'sales' => '0.00', 'profit' => '0.00'],
         ]);
     }
 
-    public function show(Server $server)
+    public function show(Server $server, ServerAccountSync $sync)
     {
-        $server->loadCount(['services' => fn ($q) => $q->whereIn('status', ['active', 'suspended'])]);
+        $server->loadCount([
+            'services' => fn ($q) => $q->whereIn('status', ['active', 'suspended']),
+            'services as active_services_count' => fn ($q) => $q->where('status', 'active'),
+        ]);
 
         return [
             ...$server->toArray(),
+            'sync_counts' => $this->syncCounts($server),
+            'can_sync' => $sync->supports($server),
             'has_credentials' => $server->credentials !== null && $server->credentials !== '',
         ];
     }
@@ -153,6 +165,38 @@ class ServerController extends Controller
         ])->save();
 
         return [...$result, 'checked_at' => $server->connection_checked_at];
+    }
+
+    /** Reads the server's accounts and compares them with the panel: POST servers/{server}/sync */
+    public function sync(Server $server, ServerAccountSync $sync)
+    {
+        $result = $sync->sync($server);
+
+        return ['ok' => $result['ok'], 'message' => $result['message'], 'synced_at' => $server->accounts_synced_at];
+    }
+
+    /** Syncs every active server that can list its accounts: POST servers/sync */
+    public function syncAll(ServerAccountSync $sync)
+    {
+        $results = $sync->syncAll();
+
+        return [
+            'ok' => $results->every('ok'),
+            'results' => $results->map(fn ($r) => ['id' => $r['server']->id, 'name' => $r['server']->name, 'ok' => $r['ok'], 'message' => $r['message']])->all(),
+        ];
+    }
+
+    /** @return array{linked: int, missing: int, unlinked: int, mismatched: int}|null */
+    private function syncCounts(Server $server): ?array
+    {
+        $report = $server->accounts_sync_report;
+
+        return is_array($report) ? [
+            'linked' => (int) ($report['linked_count'] ?? 0),
+            'missing' => (int) ($report['missing_count'] ?? 0),
+            'unlinked' => (int) ($report['unlinked_count'] ?? 0),
+            'mismatched' => (int) ($report['mismatched_count'] ?? 0),
+        ] : null;
     }
 
     /**

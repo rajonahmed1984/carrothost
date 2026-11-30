@@ -207,8 +207,10 @@ Route::prefix('api')->group(function () {
         Route::post('servers/{server}/costs', [Admin\ServerController::class, 'storeCost']);
         Route::delete('servers/{server}/costs/{cost}', [Admin\ServerController::class, 'destroyCost']);
         Route::post('servers/probe', [Admin\ServerController::class, 'probe']);
+        Route::post('servers/sync', [Admin\ServerController::class, 'syncAll']);
         Route::apiResource('servers', Admin\ServerController::class);
         Route::post('servers/{server}/test', [Admin\ServerController::class, 'test']);
+        Route::post('servers/{server}/sync', [Admin\ServerController::class, 'sync']);
         // Saved secrets, shown only on the eye button; throttled and logged.
         Route::controller(Admin\SecretController::class)->middleware('throttle:30,1,admin-secret')->group(function () {
             Route::post('secrets/setting', 'setting');
@@ -256,6 +258,11 @@ Route::prefix('api')->group(function () {
         Route::get('transactions', [Admin\TransactionController::class, 'index']);
         Route::put('transactions/{payment}', [Admin\TransactionController::class, 'update']);
         Route::delete('transactions/{payment}', [Admin\TransactionController::class, 'destroy']);
+        Route::get('reports/income-expense', [Admin\ReportController::class, 'incomeExpense']);
+        Route::get('expenses', [Admin\ReportController::class, 'expenses']);
+        Route::post('expenses', [Admin\ReportController::class, 'storeExpense']);
+        Route::put('expenses/{expense}', [Admin\ReportController::class, 'updateExpense']);
+        Route::delete('expenses/{expense}', [Admin\ReportController::class, 'destroyExpense']);
 
         Route::get('services', [Admin\ServiceController::class, 'index']);
         Route::get('services/{service}', [Admin\ServiceController::class, 'show']);

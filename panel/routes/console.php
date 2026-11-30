@@ -127,6 +127,12 @@ Artisan::command('services:server-status', function (App\Services\AutomationServ
     $this->info(count(array_filter($rows, fn ($r) => $r['server_suspended'] === false)).' account(s) still running on the server. Run billing:enforce-suspensions to suspend them.');
 })->purpose('Show what the server says about each account the panel shows as suspended (changes nothing)');
 
+Artisan::command('servers:sync-accounts', function (App\Services\ServerAccountSync $sync) {
+    $results = $sync->syncAll();
+    $this->table(['Server', 'Result'], $results->map(fn ($r) => [$r['server']->name, ($r['ok'] ? '' : 'FAILED: ').mb_strimwidth($r['message'], 0, 160, '...')])->all());
+    ActivityLog::record('automation.run', context: ['task' => 'server_account_sync', 'count' => $results->where('ok', true)->count()]);
+})->purpose('Read every hosting server\'s accounts and compare them with the panel (only fills in missing usernames)');
+
 Artisan::command('domains:sync', function (App\Services\AutomationService $automation) {
     try {
         $report = $automation->syncDomainsReport();
@@ -226,6 +232,7 @@ Schedule::command('billing:expire-domains')->dailyAt('01:15');
 Schedule::command('billing:terminate')->dailyAt('02:30');
 Schedule::command('billing:invoice-reminders')->dailyAt('09:00');
 Schedule::command('billing:domain-reminders')->dailyAt('09:15');
+Schedule::command('servers:sync-accounts')->dailyAt('05:30')->withoutOverlapping();
 Schedule::command('billing:update-usage')->dailyAt('05:00')->withoutOverlapping();
 Schedule::command('registrars:sync-tlds')->dailyAt('03:45');
 Schedule::command('registrars:sync')->dailyAt('04:00');

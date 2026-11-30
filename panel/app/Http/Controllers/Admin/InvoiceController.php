@@ -24,10 +24,10 @@ class InvoiceController extends Controller
 {
     public function index(Request $request)
     {
-        $page = Invoice::with(['client:id,name', 'payments' => fn ($q) => $q->select('id', 'invoice_id', 'gateway', 'amount', 'created_at')->oldest('id')])
+        $page = Invoice::with(['client:id,name,company', 'payments' => fn ($q) => $q->select('id', 'invoice_id', 'gateway', 'amount', 'created_at')->oldest('id')])
             ->when($request->query('q'), fn ($query, $q) => $query->where(fn ($w) => $w
                 ->where('number', 'like', "%{$q}%")
-                ->orWhereHas('client', fn ($c) => $c->where('name', 'like', "%{$q}%")->orWhere('email', 'like', "%{$q}%"))))
+                ->orWhereHas('client', fn ($c) => $c->where('name', 'like', "%{$q}%")->orWhere('company', 'like', "%{$q}%")->orWhere('email', 'like', "%{$q}%"))))
             ->when($request->query('status'), function ($q, $status) {
                 if ($status === 'overdue') {
                     return $q->where('status', 'unpaid')->whereDate('due_date', '<', today());

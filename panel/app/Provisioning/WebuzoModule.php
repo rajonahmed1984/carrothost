@@ -10,7 +10,7 @@ use Illuminate\Support\Str;
 use RuntimeException;
 
 /** Webuzo Admin API. Authenticates with the Access Hash (API key), not the root password. */
-class WebuzoModule implements ManagesAccounts, ProvisioningModule, ReportsAccountStatus
+class WebuzoModule implements ListsAccounts, ManagesAccounts, ProvisioningModule, ReportsAccountStatus
 {
     use GeneratesUsername;
 
@@ -114,6 +114,33 @@ class WebuzoModule implements ManagesAccounts, ProvisioningModule, ReportsAccoun
             // Webuzo lists a suspended account with status "suspended" (older builds set a suspended flag).
             'suspended' => strcasecmp((string) ($user['status'] ?? ''), 'suspended') === 0 || ! empty($user['suspended']),
         ];
+    }
+
+    public function accounts(): array
+    {
+        $perPage = 500;
+        $rows = collect();
+
+        // The admin user list is paged; stop at a short page (or after 100 pages, as a safety net).
+        for ($page = 1; $page <= 100; $page++) {
+            $users = $this->call('users', ['page' => $page, 'reslen' => $perPage])['users'] ?? [];
+            $users = is_array($users) ? array_values($users) : [];
+            $rows = $rows->concat($users);
+
+            if (count($users) < $perPage) {
+                break;
+            }
+        }
+
+        return $rows
+            ->filter(fn ($u) => is_array($u) && filled($u['user'] ?? null))
+            ->unique(fn ($u) => strtolower((string) $u['user']))
+            ->map(fn (array $u) => [
+                'username' => (string) $u['user'],
+                'domain' => filled($u['domain'] ?? null) ? strtolower((string) $u['domain']) : null,
+                'suspended' => strcasecmp((string) ($u['status'] ?? ''), 'suspended') === 0 || ! empty($u['suspended']),
+            ])
+            ->values()->all();
     }
 
     public function terminate(Service $service): void
