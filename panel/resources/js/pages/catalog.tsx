@@ -1131,14 +1131,15 @@ const testServer = async (id: number) => (await api.post<TestResult>(`/servers/$
 /** A saved result older than this is re-checked quietly when the page opens. */
 const RECHECK_AFTER_MS = 10 * 60 * 1000;
 
-function ConnectionStatus({ server, checking }: { server: ServerRow; checking: boolean }) {
+/** Click to test the connection again. */
+function ConnectionStatus({ server, checking, onTest }: { server: ServerRow; checking: boolean; onTest: () => void }) {
     if (checking) return <Status value="checking" />;
-    if (server.connection_ok === null || server.connection_ok === undefined) return <Status value="not_checked" />;
 
     const when = server.connection_checked_at ? `Checked ${new Date(server.connection_checked_at).toLocaleString()}` : '';
-    const title = server.connection_ok ? when : [server.connection_error, when].filter(Boolean).join('\n\n');
+    const title = [server.connection_ok === false ? server.connection_error : '', when, 'Click to test again'].filter(Boolean).join('\n\n');
+    const value = server.connection_ok === null || server.connection_ok === undefined ? 'not_checked' : server.connection_ok ? 'connected' : 'not_connected';
 
-    return <span title={title} className="cursor-help"><Status value={server.connection_ok ? 'connected' : 'not_connected'} /></span>;
+    return <button type="button" title={title} onClick={onTest} className="cursor-pointer"><Status value={value} /></button>;
 }
 
 type SyncResult = { ok: boolean; message: string; synced_at?: string | null };
@@ -1201,17 +1202,6 @@ function AccountsCell({ server: s }: { server: ServerRow }) {
             {s.accounts_sync_error && <div className="text-[11px] font-medium text-rose-600">Sync failed</div>}
         </div>
     );
-}
-
-function TestButton({ id, onDone }: { id: number; onDone: () => void }) {
-    const test = useMutation({
-        mutationFn: () => testServer(id),
-        onSuccess: (r) => alertDialog(r.message),
-        onError: (e) => alertDialog(errorMessage(e)),
-        onSettled: onDone,
-    });
-
-    return <Button variant="link" disabled={test.isPending} onClick={() => test.mutate()}>{test.isPending ? 'Testing...' : 'Test'}</Button>;
 }
 
 function SyncReportPanel({ report }: { report: SyncReport }) {
@@ -1451,6 +1441,13 @@ export function ServersPage() {
     const [checking, setChecking] = useState<number[]>([]);
     const checked = useRef(new Set<number>());
     const refresh = () => qc.invalidateQueries({ queryKey: ['servers'] });
+    const recheck = (id: number) => {
+        setChecking((ids) => [...ids, id]);
+        testServer(id)
+            .then((r) => { if (!r.ok) alertDialog(r.message); })
+            .catch((e) => alertDialog(errorMessage(e)))
+            .finally(() => { setChecking((ids) => ids.filter((x) => x !== id)); refresh(); });
+    };
 
     // Check each server once per visit when it was never tested or the last test is stale.
     useEffect(() => {
@@ -1501,9 +1498,9 @@ export function ServersPage() {
                             { header: 'Monthly Cost', cell: (s) => <button type="button" className="table-action-link tabular-nums" onClick={() => setCosts(s)}>{Number(s.this_month.cost) > 0 ? money(s.this_month.cost) : 'Set cost'}</button>, align: 'right' },
                             { header: 'Sales This Month', cell: (s) => <span className="tabular-nums">{money(s.this_month.sales)}</span>, align: 'right' },
                             { header: 'Profit This Month', cell: (s) => <Profit value={s.this_month.profit} />, align: 'right' },
-                            { header: 'Connection', cell: (s) => <ConnectionStatus server={s} checking={checking.includes(s.id)} /> },
+                            { header: 'Connection', cell: (s) => <ConnectionStatus server={s} checking={checking.includes(s.id)} onTest={() => recheck(s.id)} /> },
                             { header: 'Status', cell: (s) => <Status value={s.is_active ? 'active' : 'cancelled'} /> },
-                            { header: '', cell: (s) => <div className="flex justify-end gap-3"><TestButton id={s.id} onDone={refresh} />{s.can_sync && <SyncButton id={s.id} onDone={refresh} />}<Link to={`/admin/settings/servers-config/${s.id}/accounts`} className="table-action-link text-xs font-semibold">Accounts</Link><Button variant="link" onClick={() => setCosts(s)}>Costs</Button><Button variant="link" onClick={() => setEditing(s)}>Edit</Button></div>, align: 'right' },
+                            { header: '', cell: (s) => <div className="flex justify-end gap-3">{s.can_sync && <SyncButton id={s.id} onDone={refresh} />}<Button variant="link" onClick={() => setEditing(s)}>Edit</Button></div>, align: 'right' },
                         ]}
                     />
                 </QueryState>
