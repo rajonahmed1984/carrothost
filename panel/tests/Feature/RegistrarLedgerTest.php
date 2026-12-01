@@ -68,7 +68,7 @@ class RegistrarLedgerTest extends TestCase
         $row = fn (string $id, string $type, int $daysAgo, string $desc, string $amount) => ['reseller_transaction.transactionid' => $id, 'reseller_transaction.transactiontype' => $type, 'reseller_transaction.transactiondate' => (string) now()->subDays($daysAgo)->timestamp, 'reseller_transaction.description' => $desc, 'reseller_transaction.sellingamount' => $amount];
         // This brand pages oldest first.
         Http::fake([
-            'httpapi.com/api/billing/reseller-transactions/search.json*' => Http::response([
+            'httpapi.com/api/billing/my-transactions/search.json*' => Http::response([
                 'recsonpage' => '3', 'recsindb' => '3',
                 '1' => $row('902', 'receipt', 30, 'Funds added', '200'),
                 '2' => $row('901', 'invoice', 19, 'Renewal of example.com for 1 year', '-11.50'),
@@ -106,7 +106,7 @@ class RegistrarLedgerTest extends TestCase
         $this->sale($domain, '1600.00', now()->subDays(20)->toDateTimeString());
         $paidNotDone = $this->domain('forgotten.com');
         $this->sale($paidNotDone, '1600.00', now()->subDays(10)->toDateTimeString());
-        Http::fake(['httpapi.com/api/billing/reseller-transactions/search.json*' => Http::response([
+        Http::fake(['httpapi.com/api/billing/my-transactions/search.json*' => Http::response([
             'recsonpage' => '3', 'recsindb' => '3',
             '1' => ['reseller_transaction.transactionid' => '901', 'reseller_transaction.transactiontype' => 'invoice', 'reseller_transaction.transactiondate' => (string) now()->subDays(19)->timestamp, 'reseller_transaction.description' => 'Renewal of example.com for 1 year', 'reseller_transaction.sellingamount' => '-11.50'],
             '2' => ['reseller_transaction.transactionid' => '902', 'reseller_transaction.transactiontype' => 'receipt', 'reseller_transaction.transactiondate' => (string) now()->subDays(30)->timestamp, 'reseller_transaction.description' => 'Funds added', 'reseller_transaction.sellingamount' => '200'],
@@ -192,7 +192,7 @@ class RegistrarLedgerTest extends TestCase
         ]);
 
         Http::fake([
-            'httpapi.com/api/billing/reseller-transactions/search.json*' => Http::response([
+            'httpapi.com/api/billing/my-transactions/search.json*' => Http::response([
                 'recsonpage' => '2', 'recsindb' => '2',
                 '1' => [
                     'reseller_transaction.transactionid' => 'RC-1001',
@@ -260,5 +260,51 @@ class RegistrarLedgerTest extends TestCase
         $this->getJson('/api/registrars/resellcube/transactions')->assertOk()
             ->assertJsonPath('rows.0.fee_amount', '96.00')
             ->assertJsonPath('rows.0.total_amount', '3296.00');
+    }
+
+    public function test_transactions_reads_my_transactions_format_and_falls_back_to_reseller_transactions(): void
+    {
+        Http::fake([
+            'httpapi.com/api/billing/my-transactions/search.json*' => Http::response([
+                'recsindb' => '1', 'recsonpage' => '1',
+                '1' => [
+                    'transid' => '309225100',
+                    'type' => 'Invoice',
+                    'transactiondate' => (string) now()->timestamp,
+                    'description' => 'Renewal of amraikingbadanti.com for 1 year',
+                    'amount' => '(1,510.00)',
+                ],
+            ]),
+            'httpapi.com/api/billing/reseller-balance.json*' => Http::response(['sellingcurrencybalance' => '6660.03']),
+        ]);
+
+        $this->getJson('/api/registrars/stargate/transactions')->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('rows.0.id', '309225100')
+            ->assertJsonPath('rows.0.type', 'debit')
+            ->assertJsonPath('rows.0.amount', '1510.00');
+    }
+
+    public function test_transactions_falls_back_to_reseller_transactions_when_my_transactions_is_empty(): void
+    {
+        Http::fake([
+            'httpapi.com/api/billing/my-transactions/search.json*' => Http::response(['recsindb' => '0', 'recsonpage' => '0']),
+            'httpapi.com/api/billing/reseller-transactions/search.json*' => Http::response([
+                'recsindb' => '1', 'recsonpage' => '1',
+                '1' => [
+                    'reseller_transaction.transactionid' => 'SUB-1',
+                    'reseller_transaction.transactiontype' => 'receipt',
+                    'reseller_transaction.transactiondate' => (string) now()->timestamp,
+                    'reseller_transaction.description' => 'Sub-reseller topup',
+                    'reseller_transaction.sellingamount' => '500.00',
+                ],
+            ]),
+            'httpapi.com/api/billing/reseller-balance.json*' => Http::response(['sellingcurrencybalance' => '500.00']),
+        ]);
+
+        $this->getJson('/api/registrars/stargate/transactions')->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('rows.0.id', 'SUB-1')
+            ->assertJsonPath('rows.0.amount', '500.00');
     }
 }

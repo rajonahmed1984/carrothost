@@ -127,7 +127,11 @@ class RegistrarSync
         $id = $pick(['transactionid', 'transaction-id', 'transid', 'transactionkey', 'transkey', 'id']);
         $amount = $pick(['sellingamount', 'sellingcurrencyamount', 'amount', 'transactionamount', 'resellerselling', 'accountingamount', 'accountingcurrencyamount']);
         $date = $pick(['transactiondate', 'transaction-date', 'transactiondt', 'creationdt', 'creationdate', 'date']);
-        if ($id === null || ! is_numeric($amount) || $date === null) {
+        $rawAmount = is_string($amount) ? str_replace(',', '', trim($amount)) : $amount;
+        if (is_string($rawAmount) && preg_match('/^\((.+)\)$/', $rawAmount, $m)) {
+            $rawAmount = '-'.$m[1];
+        }
+        if ($id === null || ! is_numeric($rawAmount) || $date === null) {
             return null;
         }
 
@@ -137,15 +141,19 @@ class RegistrarSync
             str_contains($raw, 'receipt') => 'receipt',
             str_contains($raw, 'credit') => 'credit',
             str_contains($raw, 'invoice'), str_contains($raw, 'debit') => 'debit',
-            default => (float) $amount < 0 ? 'debit' : 'credit',
+            default => (float) $rawAmount < 0 ? 'debit' : 'credit',
         };
+
+        $at = is_numeric($date)
+            ? CarbonImmutable::createFromTimestamp((int) $date > 9999999999 ? intdiv((int) $date, 1000) : (int) $date)
+            : CarbonImmutable::parse((string) $date);
 
         return [
             'id' => (string) $id,
             'type' => $type,
-            'at' => is_numeric($date) ? CarbonImmutable::createFromTimestamp((int) $date) : CarbonImmutable::parse((string) $date),
+            'at' => $at,
             'description' => trim((string) $pick(['description', 'transactiondescription', 'desc'])),
-            'amount' => number_format(abs((float) $amount), 2, '.', ''),
+            'amount' => number_format(abs((float) $rawAmount), 2, '.', ''),
         ];
     }
 

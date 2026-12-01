@@ -7,6 +7,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Throwable;
 
 /**
  * LogicBoxes HTTP API access, used by StarGate/UK2 and ResellCube.
@@ -44,16 +45,34 @@ class LogicBoxesClient
     }
 
     /**
-     * One page of the reseller account's transactions, newest first.
+     * One page of the reseller account's own transactions ("My Transactions"), newest first.
+     * Falls back to sub-reseller transactions if my-transactions returns empty.
      * Rows come keyed "1", "2"...; "recsindb" is the total.
      */
     public function transactions(int $page, int $perPage = 250, ?int $sinceEpoch = null): array
     {
-        return $this->get('billing/reseller-transactions/search.json', array_filter([
+        $params = array_filter([
             'no-of-records' => $perPage,
             'page-no' => $page,
             'transaction-date-start' => $sinceEpoch,
-        ], fn ($v) => $v !== null));
+        ], fn ($v) => $v !== null);
+
+        $result = $this->get('billing/my-transactions/search.json', $params);
+        $hasRows = (int) ($result['recsindb'] ?? 0) > 0
+            || collect($result)->contains(fn ($v, $k) => is_numeric($k) && is_array($v));
+
+        if (! $hasRows) {
+            try {
+                $fallback = $this->get('billing/reseller-transactions/search.json', $params);
+                if ((int) ($fallback['recsindb'] ?? 0) > 0 || collect($fallback)->contains(fn ($v, $k) => is_numeric($k) && is_array($v))) {
+                    return $fallback;
+                }
+            } catch (Throwable) {
+                // Keep the primary empty result if the fallback endpoint is not applicable.
+            }
+        }
+
+        return $result;
     }
 
     /* ---------- Products ---------- */

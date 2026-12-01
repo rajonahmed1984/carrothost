@@ -115,8 +115,8 @@ class RegistrarController extends Controller
 
             // The API pages oldest first on some brands: a small first page shows which way it runs.
             $probe = $client->transactions(1, 10);
-            $total = (int) ($probe['recsindb'] ?? 0);
             $sample = $rows($probe);
+            $total = max((int) ($probe['recsindb'] ?? 0), $sample->count());
             $oldestFirst = $sample->count() > 1 && $sample->first()['at']->lt($sample->last()['at']);
             $pages = max(1, (int) ceil($total / $perPage));
             $page = min($page, $pages);
