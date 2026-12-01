@@ -5,10 +5,32 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 class Invoice extends Model
 {
     protected $guarded = ['id'];
+
+    // The pay link works without a login, so it only leaves the panel through payUrl().
+    protected $hidden = ['pay_token'];
+
+    public const PAY_TOKEN_PATTERN = '[A-Za-z0-9]{40}';
+
+    /** The invoice's pay link: anyone holding it can see and pay this invoice without signing in. */
+    public function payUrl(): string
+    {
+        if (! $this->pay_token) {
+            $this->resetPayToken();
+        }
+
+        return url("pay/{$this->pay_token}");
+    }
+
+    /** A new link; the old one stops working. */
+    public function resetPayToken(): void
+    {
+        $this->forceFill(['pay_token' => Str::random(40)])->saveQuietly();
+    }
 
     /**
      * The next panel invoice number: one above the highest plain number at or past the start.

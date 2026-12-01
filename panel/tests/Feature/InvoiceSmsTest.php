@@ -54,7 +54,7 @@ class InvoiceSmsTest extends TestCase
             && $r['customer_id'] === '1681' && $r['api_key'] === 'test-key'
             && $r['mobile_no'] === '8801705651960'
             && str_contains($r['message'], "invoice #{$invoice->number} of BDT 1,000.00 has been created")
-            && str_contains($r['message'], url("invoices/{$invoice->id}")));
+            && str_contains($r['message'], $invoice->refresh()->payUrl()));
 
         $this->assertDatabaseHas('sms_logs', ['invoice_id' => $invoice->id, 'event' => 'invoice_created', 'status' => 'sent', 'mobile' => '8801705651960']);
     }

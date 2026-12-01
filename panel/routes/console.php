@@ -161,48 +161,38 @@ Artisan::command('reports:cron-activity {--date= : The day to report on (Y-m-d);
     $this->info($reports->sendCronActivity($day, $activity) ? 'Daily report emailed.' : 'Daily report could not be sent.');
 })->purpose('Email the admins what the daily jobs did and what the domain sync changed');
 
-Artisan::command('audit:verify', function () {
-    // Walks the audit trail's hash chain. A changed row fails its own hash; a removed one breaks the link.
-    $prev = null;
-    $checked = 0;
-    $problems = [];
-    ActivityLog::query()->whereNotNull('hash')->orderBy('id')->chunk(1000, function ($rows) use (&$prev, &$checked, &$problems) {
-        foreach ($rows as $row) {
-            if (! hash_equals($row->hash, $row->computeHash())) {
-                $problems[] = "#{$row->id} {$row->action}: changed after it was written";
-            } elseif ($prev !== null && $row->prev_hash !== $prev) {
-                $problems[] = "#{$row->id} {$row->action}: an entry before it was removed or changed";
-            }
-            $prev = $row->hash;
-            $checked++;
-        }
-    });
+Artisan::command('audit:verify', function (App\Services\Security\AuditVerifier $verifier) {
+    $result = $verifier->verify();
 
-    if ($problems) {
-        Illuminate\Support\Facades\Log::channel('audit')->critical('Audit trail failed verification', ['problems' => array_slice($problems, 0, 50)]);
-        foreach (array_slice($problems, 0, 50) as $p) {
+    if (! $result['ok']) {
+        foreach (array_slice($result['problems'], 0, 50) as $p) {
             $this->error($p);
         }
 
         return 1;
     }
-    $this->info("Audit trail intact: {$checked} entries checked.");
+    $this->info("Audit trail intact: {$result['checked']} entries checked.");
 
     return 0;
 })->purpose('Check that no audit log entry was changed or removed');
 
-Artisan::command('security:check', function () {
+Artisan::command('security:check', function (App\Services\Security\AuditVerifier $verifier) {
     // Settings that must hold on the live site. Run after every deploy.
     $session = config('session');
+    $audit = $verifier->verify();
     $checks = [
         'APP_ENV is production' => app()->isProduction(),
         'APP_DEBUG is off' => ! config('app.debug'),
         'APP_URL uses https' => str_starts_with((string) config('app.url'), 'https://'),
         'Session cookie is HTTPS-only' => (bool) $session['secure'],
         'Session cookie is hidden from scripts' => (bool) $session['http_only'],
+        'Session SameSite protection is on' => in_array($session['same_site'], ['lax', 'strict'], true),
         'Sessions are encrypted' => (bool) $session['encrypt'],
         'Content-Security-Policy is enforced' => config('security.csp') === 'enforce',
         'Admin idle sign-out is on' => config('security.admin_idle_minutes') > 0 && config('security.admin_idle_minutes') <= 60,
+        'Admin password minimum >= 12' => App\Support\Auth\Portal::minPassword(App\Support\Auth\Portal::ADMIN) >= 12,
+        'Audit log retention >= 365 days' => (int) config('logging.channels.audit.days') >= 365,
+        'Audit trail hash chain intact' => $audit['ok'],
         'Log level is not debug' => ! in_array(config('logging.channels.daily.level'), ['debug'], true) && ! in_array(config('logging.channels.single.level'), ['debug'], true),
         'PHP does not announce itself (expose_php = Off)' => ! filter_var(ini_get('expose_php'), FILTER_VALIDATE_BOOLEAN),
         '.env is not readable by other users' => PHP_OS_FAMILY === 'Windows' || ! (fileperms(base_path('.env')) & 0004),

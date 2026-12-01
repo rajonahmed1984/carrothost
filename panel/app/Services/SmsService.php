@@ -135,7 +135,7 @@ class SmsService
             'invoice_total' => $money($invoice->total),
             'amount_due' => $money($this->billing->balanceDue($invoice)),
             'invoice_due_date' => $invoice->due_date?->format('d M Y') ?? '--',
-            'payment_url' => url("invoices/{$invoice->id}"),
+            'payment_url' => $invoice->payUrl(), // opens without a login
             'invoice_url' => url("invoices/{$invoice->id}"),
         ];
 

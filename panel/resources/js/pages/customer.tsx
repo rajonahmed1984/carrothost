@@ -887,33 +887,53 @@ const countryName = (code: string) => {
     }
 };
 // Credit and tax lines come as separate items; keep them out of the line list and show them in the totals.
-const isCredit = (item: InvoiceDetail['items'][number]) => item.kind === 'other' && /^credit applied$/i.test(item.description);
-const isTax = (item: InvoiceDetail['items'][number]) => item.kind === 'other' && /^tax$/i.test(item.description);
+const isCredit = (item: InvoiceDocumentData['items'][number]) => item.kind === 'other' && /^credit applied$/i.test(item.description);
+const isTax = (item: InvoiceDocumentData['items'][number]) => item.kind === 'other' && /^tax$/i.test(item.description);
 
 function Invoice() {
     const { id } = useParams();
-    const [params] = useSearchParams();
-    const brand = useBranding();
-    const notice = paymentNotices[params.get('payment') ?? ''];
     const pay = useMutation({
         mutationFn: async (gateway: string) => (await api.post<{ redirect_url: string }>(`/client/invoices/${id}/pay`, { gateway })).data,
         onSuccess: ({ redirect_url }) => window.location.assign(redirect_url),
     });
     const query = useQuery({ queryKey: ['client-invoice', id], queryFn: async () => (await api.get<InvoiceDetail>(`/client/invoices/${id}`)).data });
-    const inv = query.data;
+
+    if (!query.data) return <QueryState query={query}>{null}</QueryState>;
+
+    return (
+        <InvoiceDocument
+            inv={query.data}
+            pay={pay}
+            back={<Link to="/invoices" className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-accent"><ArrowLeft size={14} /> Back to invoices</Link>}
+        />
+    );
+}
+
+/** What the invoice page shows; the pay link (/pay/{token}) gets the same without the account's id or contact details. */
+export type InvoiceDocumentData = Omit<InvoiceDetail, 'id' | 'client' | 'items'> & {
+    client: Pick<InvoiceDetail['client'], 'name' | 'company' | 'address' | 'city' | 'country'>;
+    items: Pick<InvoiceDetail['items'][number], 'id' | 'description' | 'amount' | 'kind'>[];
+};
+
+/** The invoice as the customer sees it, with its payment buttons. Used in the client area and on the pay link. */
+export function InvoiceDocument({ inv, pay, back }: {
+    inv: InvoiceDocumentData;
+    pay: { mutate: (gateway: string) => void; isPending: boolean; error: unknown };
+    back?: ReactNode;
+}) {
+    const [params] = useSearchParams();
+    const brand = useBranding();
+    const notice = paymentNotices[params.get('payment') ?? ''];
     const [picked, setMethod] = useState('');
 
     useEffect(() => {
-        if (!inv) return;
         const before = document.title;
         document.title = `Invoice #${inv.number}`; // also the suggested file name when saving as PDF
         return () => { document.title = before; };
-    }, [inv]);
-
-    if (!inv) return <QueryState query={query}>{null}</QueryState>;
+    }, [inv.number]);
 
     const lines = inv.items.filter((i) => !isCredit(i) && !isTax(i));
-    const sum = (list: InvoiceDetail['items']) => list.reduce((total, i) => total + Number(i.amount), 0);
+    const sum = (list: InvoiceDocumentData['items']) => list.reduce((total, i) => total + Number(i.amount), 0);
     const subTotal = sum(lines);
     const tax = sum(inv.items.filter(isTax));
     const credit = -sum(inv.items.filter(isCredit)) || 0;
@@ -1045,7 +1065,7 @@ function Invoice() {
                 </div>
 
                 <footer className="mt-8 flex flex-wrap items-center justify-between gap-3 print:hidden">
-                    <Link to="/invoices" className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-accent"><ArrowLeft size={14} /> Back to invoices</Link>
+                    {back ?? <span />}
                     <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 text-xs font-semibold text-slate-700">
                         <button type="button" onClick={() => window.print()} className="flex cursor-pointer items-center gap-1.5 px-3 py-2 hover:bg-slate-50"><Printer size={14} /> Print</button>
                         <button type="button" title="Opens the print dialog: choose “Save as PDF”" onClick={() => window.print()} className="flex cursor-pointer items-center gap-1.5 border-l border-slate-300 px-3 py-2 hover:bg-slate-50"><Download size={14} /> Download</button>

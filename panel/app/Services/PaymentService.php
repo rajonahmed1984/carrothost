@@ -55,8 +55,8 @@ class PaymentService
         return bccomp($paid, (string) $invoice->total, 2) >= 0 ? '0.00' : bcsub((string) $invoice->total, $paid, 2);
     }
 
-    /** Returns the URL to send the customer to. */
-    public function begin(Invoice $invoice, string $code): string
+    /** Returns the URL to send the customer to. $viaLink: started from the invoice's pay link, so they return there. */
+    public function begin(Invoice $invoice, string $code, bool $viaLink = false): string
     {
         $driver = $this->driver($code);
         $balance = $this->balance($invoice);
@@ -75,6 +75,7 @@ class PaymentService
             $attempt = PaymentAttempt::create([
                 'invoice_id' => $invoice->id,
                 'gateway' => $code,
+                'via_link' => $viaLink,
                 'reference' => 'CH'.$invoice->id.'-'.Str::upper(Str::random(12)),
                 'amount' => $balance,
                 'charge_amount' => $chargeAmount,

@@ -9,7 +9,9 @@ use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\Service;
 use App\Services\DashboardService;
+use App\Services\Security\AuditVerifier;
 use App\Support\Currency;
+use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
@@ -44,9 +46,71 @@ class DashboardController extends Controller
         ];
     }
 
-    public function activity()
+    public function activity(Request $request)
     {
-        return ActivityLog::latest('id')->paginate(50);
+        return $this->activityQuery($request)->paginate(50);
+    }
+
+    public function verifyActivity(AuditVerifier $verifier)
+    {
+        $result = $verifier->verify();
+        ActivityLog::record('audit.verified', context: ['ok' => $result['ok'], 'checked' => $result['checked']]);
+
+        return $result;
+    }
+
+    public function exportActivity(Request $request)
+    {
+        $rows = $this->activityQuery($request)->limit(5000)->get();
+        ActivityLog::record('audit.exported', context: ['count' => $rows->count()]);
+
+        return response()->streamDownload(function () use ($rows) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, ['ID', 'Timestamp', 'Actor', 'Actor Email', 'Role', 'Action', 'Subject', 'IP', 'User Agent', 'Context']);
+            foreach ($rows as $row) {
+                fputcsv($out, [
+                    $row->id,
+                    $row->created_at?->toIso8601String(),
+                    $row->user?->name ?? 'System',
+                    $row->user?->email ?? '',
+                    $row->user?->role ?? '',
+                    $row->action,
+                    $row->subject_type ? class_basename($row->subject_type).' #'.$row->subject_id : '',
+                    $row->ip ?? '',
+                    $row->user_agent ?? '',
+                    $row->context ? json_encode($row->context, JSON_UNESCAPED_SLASHES) : '',
+                ]);
+            }
+            fclose($out);
+        }, 'audit-trail-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function activityQuery(Request $request)
+    {
+        $q = trim((string) $request->query('q', ''));
+        $category = (string) $request->query('category', '');
+
+        $prefixes = match ($category) {
+            'auth' => ['login.', 'admin.', 'client.login', 'client.impersonat', 'logout', 'password.'],
+            'access' => ['access.'],
+            'secrets' => ['secret.'],
+            'staff' => ['staff.'],
+            'settings' => ['settings.', 'gateway.', 'registrar.', 'server.', 'audit.'],
+            default => [],
+        };
+
+        return ActivityLog::with('user:id,name,email,role')
+            ->when($prefixes !== [], fn ($query) => $query->where(function ($w) use ($prefixes) {
+                foreach ($prefixes as $prefix) {
+                    $w->orWhere('action', 'like', "{$prefix}%");
+                }
+            }))
+            ->when($q !== '', fn ($query) => $query->where(function ($w) use ($q) {
+                $w->where('action', 'like', "%{$q}%")
+                    ->orWhere('ip', 'like', "%{$q}%")
+                    ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$q}%")->orWhere('email', 'like', "%{$q}%"));
+            }))
+            ->latest('id');
     }
 
     public function meta()

@@ -42,7 +42,7 @@ class EmailTemplates
                 'group' => 'general', 'name' => 'Order Confirmation', 'description' => 'Sent when a customer places an order.',
                 'subject' => 'Order confirmation #{$order_number}',
                 'body' => $hello.'<p>We have received your order <strong>#{$order_number}</strong>. Thank you for choosing us.</p>{$order_items}<p>Invoice <strong>#{$invoice_number}</strong> for <strong>{$invoice_total}</strong> is due on {$invoice_due_date}. Your order is set up as soon as it is paid.</p>'.$sign,
-                'fields' => ['order_number', 'order_items', 'invoice_number', 'invoice_total', 'invoice_due_date', 'invoice_link'],
+                'fields' => ['order_number', 'order_items', 'invoice_number', 'invoice_total', 'invoice_due_date', 'invoice_link', 'invoice_pay_link'],
             ],
             'order_accepted' => [
                 'group' => 'general', 'name' => 'Order Accepted', 'description' => 'Sent when an admin accepts an order.',
@@ -92,7 +92,7 @@ class EmailTemplates
                 'group' => 'product', 'name' => 'Service Suspension Notification', 'description' => 'Sent when a service is suspended for an overdue payment.',
                 'subject' => 'Service suspended: {$service_product_name}',
                 'body' => $hello.'<p>Your <strong>{$service_product_name}</strong> service for <strong>{$service_domain}</strong> has been suspended because a payment is overdue.</p><p>Pay invoice <strong>#{$invoice_number}</strong> and the service is turned back on automatically.</p>'.$sign,
-                'fields' => ['service_product_name', 'service_domain', 'invoice_number', 'invoice_link'],
+                'fields' => ['service_product_name', 'service_domain', 'invoice_number', 'invoice_link', 'invoice_pay_link'],
             ],
             'service_unsuspended' => [
                 'group' => 'product', 'name' => 'Service Unsuspension Notification', 'description' => 'Sent when a service suspended for an overdue payment is turned back on after the invoice is paid.',
@@ -120,19 +120,19 @@ class EmailTemplates
                 'group' => 'invoice', 'name' => 'Invoice Created', 'description' => 'Sent when a new invoice is generated.',
                 'subject' => 'New invoice {$invoice_number}',
                 'body' => $hello.'<p>A new invoice has been generated for you.</p>{$invoice_items}<p>Total: <strong>{$invoice_total}</strong><br>Due date: <strong>{$invoice_due_date}</strong></p>'.$sign,
-                'fields' => ['invoice_number', 'invoice_items', 'invoice_total', 'invoice_balance', 'invoice_due_date', 'invoice_link'],
+                'fields' => ['invoice_number', 'invoice_items', 'invoice_total', 'invoice_balance', 'invoice_due_date', 'invoice_link', 'invoice_pay_link'],
             ],
             'invoice_payment_reminder' => [
                 'group' => 'invoice', 'name' => 'Invoice Payment Reminder', 'description' => 'Sent before an unpaid invoice falls due.',
                 'subject' => 'Invoice payment reminder {$invoice_number}',
                 'body' => $hello.'<p>This is a reminder that invoice <strong>#{$invoice_number}</strong> is due on <strong>{$invoice_due_date}</strong>.</p>{$invoice_items}<p>Amount due: <strong>{$invoice_balance}</strong></p>'.$sign,
-                'fields' => ['invoice_number', 'invoice_items', 'invoice_total', 'invoice_balance', 'invoice_due_date', 'invoice_link'],
+                'fields' => ['invoice_number', 'invoice_items', 'invoice_total', 'invoice_balance', 'invoice_due_date', 'invoice_link', 'invoice_pay_link'],
             ],
             'invoice_overdue' => [
                 'group' => 'invoice', 'name' => 'Overdue Invoice Notice', 'description' => 'Sent on the overdue notice days after the due date.',
                 'subject' => 'Overdue invoice {$invoice_number}',
                 'body' => $hello.'<p>Invoice <strong>#{$invoice_number}</strong> was due on <strong>{$invoice_due_date}</strong> and is still unpaid.</p>{$invoice_items}<p>Amount due: <strong>{$invoice_balance}</strong></p><p>Please pay it to avoid any interruption to your services.</p>'.$sign,
-                'fields' => ['invoice_number', 'invoice_items', 'invoice_total', 'invoice_balance', 'invoice_due_date', 'invoice_link'],
+                'fields' => ['invoice_number', 'invoice_items', 'invoice_total', 'invoice_balance', 'invoice_due_date', 'invoice_link', 'invoice_pay_link'],
             ],
             'invoice_payment_confirmation' => [
                 'group' => 'invoice', 'name' => 'Invoice Payment Confirmation', 'description' => 'Sent when an invoice is paid in full.',
@@ -222,7 +222,7 @@ class EmailTemplates
         return [
             'client_name' => 'Md Shoriful Islam', 'client_first_name' => 'Md', 'client_email' => 'customer@example.com', 'client_company' => 'Example Ltd',
             'order_number' => '1042', 'order_items' => $items, 'invoice_number' => '10021', 'invoice_items' => $items, 'invoice_total' => 'BDT 8,599.18',
-            'invoice_balance' => 'BDT 8,599.18', 'invoice_due_date' => now()->addDays(7)->format('d M Y'), 'invoice_link' => url('invoices/1'),
+            'invoice_balance' => 'BDT 8,599.18', 'invoice_due_date' => now()->addDays(7)->format('d M Y'), 'invoice_link' => url('invoices/1'), 'invoice_pay_link' => url('pay/sample'),
             'code' => '482913', 'expiry_minutes' => '10', 'reset_link' => url('reset-password/sample'), 'user_name' => 'Rahim Uddin', 'password_action' => 'Set', 'password_action_lower' => 'set',
             'service_product_name' => 'Shared Hosting - Standard', 'service_domain' => 'example.com', 'service_username' => 'example',
             'service_panel_url' => 'https://server.example.com:2083', 'service_server_hostname' => 'server.example.com', 'service_link' => url('services/1'),

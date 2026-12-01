@@ -72,11 +72,18 @@ class UserController extends Controller
             unset($data['password']);
         }
 
+        $previousRole = $user->role;
         $user->forceFill($data)->save();
-        if (! $user->is_active) {
+        if (! $user->is_active || $previousRole !== $user->role || isset($data['password'])) {
             DB::table('sessions')->where('user_id', $user->id)->delete();
         }
-        ActivityLog::record('staff.updated', $user, ['role' => $user->role, 'active' => $user->is_active, 'password_changed' => isset($data['password']), 'by' => $request->user()->email]);
+        ActivityLog::record('staff.updated', $user, array_filter([
+            'role' => $user->role,
+            'role_from' => $previousRole !== $user->role ? $previousRole : null,
+            'active' => $user->is_active,
+            'password_changed' => isset($data['password']),
+            'by' => $request->user()->email,
+        ], fn ($v) => $v !== null));
 
         return $user->only(self::FIELDS);
     }

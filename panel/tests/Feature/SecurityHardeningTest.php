@@ -89,4 +89,78 @@ class SecurityHardeningTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['action' => 'login.denied', 'ip' => '127.0.0.1', 'user_agent' => 'TestBrowser']);
         $this->assertDatabaseHas('activity_logs', ['action' => 'login.locked_out']);
     }
+
+    public function test_api_responses_carry_no_store_and_same_origin_resource_headers(): void
+    {
+        $response = $this->actingAs($this->admin())->getJson('/api/me')->assertOk();
+
+        $cacheControl = (string) $response->headers->get('Cache-Control');
+        $this->assertStringContainsString('no-store', $cacheControl);
+        $this->assertStringContainsString('no-cache', $cacheControl);
+        $response->assertHeader('Pragma', 'no-cache');
+        $response->assertHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    }
+
+    public function test_denied_support_access_attempts_are_recorded_in_audit_trail(): void
+    {
+        $support = User::factory()->create();
+        $support->forceFill(['is_admin' => true, 'role' => 'support', 'is_active' => true])->save();
+
+        $this->actingAs($support)->getJson('/api/servers')->assertForbidden();
+
+        $this->assertDatabaseHas('activity_logs', [
+            'action' => 'access.denied',
+            'user_id' => $support->id,
+        ]);
+    }
+
+    public function test_role_change_and_password_change_invalidate_sessions_and_preserve_audit_trail(): void
+    {
+        $admin = $this->admin();
+        $staff = User::factory()->create(['password' => 'initial-password-123']);
+        $staff->forceFill(['is_admin' => true, 'role' => 'admin', 'is_active' => true])->save();
+
+        DB::table('sessions')->insert([
+            ['id' => 'staff-sess-1', 'user_id' => $staff->id, 'ip_address' => '127.0.0.1', 'user_agent' => 'test', 'payload' => 'x', 'last_activity' => time()],
+            ['id' => 'admin-other-sess', 'user_id' => $admin->id, 'ip_address' => '127.0.0.1', 'user_agent' => 'test', 'payload' => 'x', 'last_activity' => time()],
+        ]);
+
+        // Demoting a staff member revokes their active sessions and logs role transition.
+        $this->actingAs($admin)->putJson("/api/users/{$staff->id}", [
+            'name' => $staff->name, 'email' => $staff->email, 'role' => 'support', 'is_active' => true,
+        ])->assertOk();
+        $this->assertDatabaseMissing('sessions', ['id' => 'staff-sess-1']);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'staff.updated', 'subject_id' => $staff->id]);
+
+        // Changing own password invalidates other sessions for the account.
+        $this->actingAs($admin)->postJson('/api/password', [
+            'current_password' => 'password',
+            'password' => 'new-strong-password-123',
+            'password_confirmation' => 'new-strong-password-123',
+        ])->assertOk();
+        $this->assertDatabaseMissing('sessions', ['id' => 'admin-other-sess']);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'password.changed', 'subject_id' => $admin->id]);
+    }
+
+    public function test_activity_verify_and_export_endpoints_are_admin_only_and_log_evidence(): void
+    {
+        $admin = $this->admin();
+        $support = User::factory()->create();
+        $support->forceFill(['is_admin' => true, 'role' => 'support', 'is_active' => true])->save();
+
+        ActivityLog::record('test.event', context: ['note' => 'evidence']);
+
+        $this->actingAs($support)->postJson('/api/activity/verify')->assertForbidden();
+        $this->actingAs($support)->get('/api/activity/export')->assertForbidden();
+
+        $this->actingAs($admin)->postJson('/api/activity/verify')
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'audit.verified']);
+
+        $csv = $this->actingAs($admin)->get('/api/activity/export')->assertOk();
+        $this->assertStringContainsString('text/csv', (string) $csv->headers->get('Content-Type'));
+        $this->assertStringContainsString('test.event', $csv->streamedContent());
+        $this->assertDatabaseHas('activity_logs', ['action' => 'audit.exported']);
+    }
 }

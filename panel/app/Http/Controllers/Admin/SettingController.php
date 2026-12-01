@@ -231,8 +231,15 @@ class SettingController extends Controller
             $data[$key] = $request->boolean($key);
         }
 
+        $changedKeys = collect($data)
+            ->filter(fn ($value, $key) => $value !== null && $value !== '')
+            ->keys()
+            ->reject(fn ($key) => in_array($key, ['logo', 'favicon'], true))
+            ->values()
+            ->all();
+
         Settings::save($data);
-        ActivityLog::record('settings.updated');
+        ActivityLog::record('settings.updated', context: ['keys' => $changedKeys]);
 
         return $this->show();
     }

@@ -217,14 +217,25 @@ class BillingFlowTest extends TestCase
         $this->assertStringNotContainsString('secret-hash', $service->provision_error);
     }
 
-    public function test_cpanel_password_auth_uses_basic_auth(): void
+    public function test_cpanel_password_auth_uses_whm_session_login(): void
     {
-        Http::fake(['*' => Http::response(['metadata' => ['result' => 1]])]);
+        Http::fake([
+            'whm.test:2087/login/*' => Http::response(
+                ['status' => 1, 'security_token' => '/cpsess123456'],
+                200,
+                ['Set-Cookie' => 'whostmgrsession=sess-token; path=/; HttpOnly'],
+            ),
+            'whm.test:2087/cpsess123456/json-api/*' => Http::response(['metadata' => ['result' => 1]]),
+        ]);
         $server = Server::create(['name' => 'HH', 'module' => 'cpanel', 'hostname' => 'whm.test', 'username' => 'reseller', 'auth_type' => 'password', 'credentials' => 'pw']);
 
         (new CpanelModule($server))->testConnection();
 
-        Http::assertSent(fn ($request) => $request->hasHeader('Authorization', 'Basic '.base64_encode('reseller:pw')));
+        Http::assertSent(fn ($request) => str_contains($request->url(), '/login/?login_only=1')
+            && $request['user'] === 'reseller'
+            && $request['pass'] === 'pw');
+        Http::assertSent(fn ($request) => str_contains($request->url(), '/cpsess123456/json-api/version')
+            && $request->hasHeader('Cookie', 'whostmgrsession=sess-token'));
     }
 
     public function test_registrar_key_is_encrypted_hidden_and_block_is_explained(): void
@@ -242,7 +253,9 @@ class BillingFlowTest extends TestCase
 
     public function test_module_without_driver_falls_back_to_manual(): void
     {
-        app(BillingService::class)->recordPayment($this->orderInvoice('webdock'), 'manual', 'TX1', '4300.00');
+        config()->set('billing.provisioning_modules.custom', ['name' => 'Custom', 'class' => null]);
+
+        app(BillingService::class)->recordPayment($this->orderInvoice('custom'), 'manual', 'TX1', '4300.00');
 
         $this->assertSame('manual_required', Service::first()->provision_status);
     }

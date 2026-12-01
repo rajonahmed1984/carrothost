@@ -36,6 +36,15 @@ class SecurityHeaders
         // Payment and Google sign-in open in their own window and come back by redirect.
         $headers->set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
 
+        // Prevent browsers or shared proxies from caching authenticated or API responses containing PII/secrets.
+        if ($request->is('api/*') || $request->user('web') || $request->user('client')) {
+            $headers->set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+            $headers->set('Pragma', 'no-cache');
+        }
+        if ($request->is('api/*')) {
+            $headers->set('Cross-Origin-Resource-Policy', 'same-origin');
+        }
+
         if ($this->https($request) && config('security.hsts_max_age') > 0) {
             $headers->set('Strict-Transport-Security', 'max-age='.config('security.hsts_max_age').'; includeSubDomains');
         }

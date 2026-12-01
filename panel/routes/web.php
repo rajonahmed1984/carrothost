@@ -12,6 +12,8 @@ use App\Http\Controllers\Client\StoreController;
 use App\Http\Controllers\Client\TicketController as ClientTicketController;
 use App\Http\Controllers\PaymentCallbackController;
 use App\Http\Controllers\PublicDomainController;
+use App\Http\Controllers\PublicInvoiceController;
+use App\Models\Invoice;
 use App\Support\Auth\Portal;
 use Illuminate\Support\Facades\Route;
 
@@ -19,6 +21,10 @@ Route::prefix('api')->group(function () {
     // Read-only, no login: the marketing site's domain search and price list.
     Route::get('public/domains/tlds', [PublicDomainController::class, 'tlds'])->middleware('throttle:60,1');
     Route::get('public/domains/lookup', [PublicDomainController::class, 'lookup'])->middleware('throttle:30,1');
+
+    // An invoice's pay link: the token is the only key, so guessing is throttled hard.
+    Route::get('public/invoices/{token}', [PublicInvoiceController::class, 'show'])->where('token', Invoice::PAY_TOKEN_PATTERN)->middleware('throttle:30,1');
+    Route::post('public/invoices/{token}/pay', [PublicInvoiceController::class, 'pay'])->where('token', Invoice::PAY_TOKEN_PATTERN)->middleware('throttle:10,1');
 
     Route::get('auth/config', Auth\AuthConfigController::class);
     Route::get('auth/sandbox/google', [Auth\GoogleLoginController::class, 'sandbox']);
@@ -169,6 +175,8 @@ Route::prefix('api')->group(function () {
         Route::post('clients/{client}/impersonate', [Auth\ImpersonationController::class, 'start']);
         Route::get('dashboard', Admin\DashboardController::class);
         Route::get('activity', [Admin\DashboardController::class, 'activity']);
+        Route::post('activity/verify', [Admin\DashboardController::class, 'verifyActivity'])->middleware('throttle:10,1');
+        Route::get('activity/export', [Admin\DashboardController::class, 'exportActivity'])->middleware('throttle:5,1');
 
         Route::post('clients/message', [Admin\ClientController::class, 'message'])->middleware('throttle:10,1');
         Route::apiResource('clients', Admin\ClientController::class);
@@ -254,6 +262,7 @@ Route::prefix('api')->group(function () {
         Route::post('invoices/{invoice}/refund', [Admin\InvoiceController::class, 'refund']);
         Route::put('invoices/{invoice}/notes', [Admin\InvoiceController::class, 'notes']);
         Route::post('invoices/{invoice}/email', [Admin\InvoiceController::class, 'email'])->middleware('throttle:10,1');
+        Route::post('invoices/{invoice}/pay-link', [Admin\InvoiceController::class, 'resetPayLink']);
         Route::post('invoices/{invoice}/cancel', [Admin\InvoiceController::class, 'cancel']);
         Route::post('invoices/bulk', [Admin\InvoiceController::class, 'bulk']);
         Route::post('invoices/from-records', [Admin\InvoiceController::class, 'fromRecords']);

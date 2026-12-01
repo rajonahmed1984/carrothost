@@ -21,6 +21,7 @@ import { CustomerArea } from './pages/customer';
 import { DomainDetailPage, OrderDetailPage, ServiceDetailPage } from './pages/records';
 import { ClientDetailPage } from './pages/client';
 import { GuestPages, isGuestPath, safeRedirect } from './pages/auth';
+import { isPayLinkPath, PayInvoicePage } from './pages/pay-invoice';
 import { AdminAccountPage, type ClientProfile } from './pages/security';
 import { roleLabels, UsersPage, type StaffRole } from './pages/users';
 import { ChatsPage, TicketDetailPage, TicketsPage } from './pages/support';
@@ -396,6 +397,9 @@ function App() {
     // Admins see the base currency; a signed-in customer sees everything in their own.
     if (config.data) setDefaultCurrency(!me.data && clientMe.data?.currency ? clientMe.data.currency : config.data.branding.currency);
     if (me.isLoading || clientMe.isLoading || config.isLoading) return <p className="p-10 text-center text-slate-500">Loading...</p>;
+
+    // An invoice's pay link opens the same for everyone, signed in or not.
+    if (isPayLinkPath(pathname)) return <Routes><Route path="/pay/:token" element={<PayInvoicePage />} /></Routes>;
 
     if (me.data) {
         if (guestPage) return <Navigate to={home} replace />;

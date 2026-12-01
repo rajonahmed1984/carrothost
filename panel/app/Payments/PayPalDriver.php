@@ -49,8 +49,8 @@ class PayPalDriver implements PaymentDriver
             'custom' => $attempt->reference,
             'no_shipping' => 1,
             'notify_url' => url('/pay/paypal/ipn'),
-            'return' => url("/invoices/{$invoice->id}?payment=processing"),
-            'cancel_return' => url("/invoices/{$invoice->id}?payment=cancelled"),
+            'return' => url($attempt->returnPath('processing')),
+            'cancel_return' => url($attempt->returnPath('cancelled')),
         ]);
     }
 

@@ -10,6 +10,7 @@ use App\Services\RecaptchaService;
 use App\Support\Auth\Portal;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Password;
@@ -104,7 +105,16 @@ class PasswordController extends Controller
 
         $account->forceFill(['password' => $data['password']])->setRememberToken(Str::random(60));
         $account->save();
-        ActivityLog::record('password.changed', context: ['portal' => $portal, 'ip' => $request->ip()]);
+
+        // Terminate other active sessions for this account on password change (SOC 2 CC6.1).
+        $sessionId = $request->session()->getId();
+        if ($portal === Portal::ADMIN) {
+            DB::table('sessions')->where('user_id', $account->getAuthIdentifier())->where('id', '!=', $sessionId)->delete();
+        } elseif (method_exists($account, 'sessions')) {
+            $account->sessions()->where('session_id', '!=', $sessionId)->delete();
+        }
+
+        ActivityLog::record('password.changed', $account, ['portal' => $portal, 'ip' => $request->ip()]);
 
         return ['message' => 'Your password has been changed.'];
     }

@@ -111,6 +111,6 @@ class PaymentCallbackController extends Controller
 
     private function back(PaymentAttempt $attempt, string $outcome): RedirectResponse
     {
-        return redirect("/invoices/{$attempt->invoice_id}?payment={$outcome}");
+        return redirect($attempt->returnPath($outcome));
     }
 }

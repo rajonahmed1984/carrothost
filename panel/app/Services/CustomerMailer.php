@@ -39,7 +39,7 @@ class CustomerMailer
 
     public function invoiceCreated(Invoice $invoice): void
     {
-        $this->send('invoice_created', $invoice->client, MailFrom::BILLING, $this->invoiceValues($invoice), url("invoices/{$invoice->id}"), 'Pay invoice');
+        $this->send('invoice_created', $invoice->client, MailFrom::BILLING, $this->invoiceValues($invoice), $invoice->payUrl(), 'Pay invoice');
     }
 
     public function invoiceReminder(Invoice $invoice, string $due): void
@@ -49,7 +49,7 @@ class CustomerMailer
         $this->send($overdue ? 'invoice_overdue' : 'invoice_payment_reminder', $invoice->client, MailFrom::BILLING, [
             ...$this->invoiceValues($invoice),
             'invoice_balance' => "{$invoice->currency} {$due}",
-        ], url("invoices/{$invoice->id}"), 'Pay invoice');
+        ], $invoice->payUrl(), 'Pay invoice');
     }
 
     public function paymentReceived(Invoice $invoice): void
@@ -94,7 +94,8 @@ class CustomerMailer
             ...$this->serviceValues($service),
             'invoice_number' => $invoice?->number,
             'invoice_link' => $invoice ? url("invoices/{$invoice->id}") : url('invoices'),
-        ], $invoice ? url("invoices/{$invoice->id}") : url('invoices'), $invoice ? 'Pay invoice' : 'View invoices');
+            'invoice_pay_link' => $invoice ? $invoice->payUrl() : url('invoices'),
+        ], $invoice ? $invoice->payUrl() : url('invoices'), $invoice ? 'Pay invoice' : 'View invoices');
     }
 
     public function serviceUnsuspended(Service $service): void
@@ -117,7 +118,7 @@ class CustomerMailer
             'days_left' => (string) abs($daysLeft),
             'invoice_number' => $invoice?->number,
             'domain_link' => url("domains/{$domain->id}"),
-        ], $invoice ? url("invoices/{$invoice->id}") : url("domains/{$domain->id}"), $invoice ? 'Pay invoice' : 'View domain');
+        ], $invoice ? $invoice->payUrl() : url("domains/{$domain->id}"), $invoice ? 'Pay invoice' : 'View domain');
     }
 
     /**
@@ -188,6 +189,7 @@ class CustomerMailer
             'invoice_balance' => $this->money($invoice),
             'invoice_due_date' => $invoice->due_date->format('d M Y'),
             'invoice_link' => url("invoices/{$invoice->id}"),
+            'invoice_pay_link' => $invoice->payUrl(),
         ];
     }
 

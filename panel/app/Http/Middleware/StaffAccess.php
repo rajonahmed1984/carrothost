@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\ActivityLog;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -32,6 +33,8 @@ class StaffAccess
         $user = $request->user();
 
         if ($user && ! $user->isFullAdmin() && ! $this->supportMay($request)) {
+            $path = preg_replace('#^api/#', '', $request->path());
+            ActivityLog::record('access.denied', $user, ['path' => $path, 'method' => $request->method(), 'role' => $user->role]);
             abort(403, 'Support staff cannot do this. Ask an admin.');
         }
 

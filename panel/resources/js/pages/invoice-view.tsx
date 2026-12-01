@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, ChevronDown, Download, Eye, FileText, HandCoins, Mail, NotebookPen, Pencil, Plus, Printer, ReceiptText, RotateCcw, Trash2, Wallet } from 'lucide-react';
+import { Ban, ChevronDown, Copy, Download, Eye, FileText, HandCoins, Link2, Mail, MessageCircle, MessagesSquare, NotebookPen, Pencil, Plus, Printer, ReceiptText, RefreshCw, RotateCcw, Share2, Trash2, Wallet } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { api, basePath, errorMessage, money } from '../api';
 import { Button, Dropdown, ErrorNote, Field, Input, QueryState, Status, useBranding } from '../ui';
@@ -19,6 +19,8 @@ export type InvoiceFull = {
     attempts: { id: number; reference: string; external_id: string | null; amount: string; status: string; failure_reason: string | null; created_at: string; gateway_name: string }[];
     gateways: { code: string; name: string }[];
     company: { name: string; email: string | null; pay_to: string | null };
+    pay_url: string;
+    whatsapp_number: string | null;
 };
 
 type Tab = 'summary' | 'payment' | 'credit' | 'refund' | 'notes';
@@ -78,6 +80,99 @@ function printInvoice(inv: InvoiceFull, brand: string, download: boolean) {
     win.setTimeout(() => win.print(), 250);
 }
 
+/** Clipboard, with the old textarea route for a browser that blocks the clipboard API. */
+async function copyText(text: string) {
+    try {
+        await navigator.clipboard.writeText(text);
+    } catch {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+    }
+}
+
+const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+/** The message that goes with the pay link, in the same words as the invoice SMS. */
+function shareMessage(inv: InvoiceFull, brand: string) {
+    const first = `Dear ${inv.client.name},`;
+    if (inv.status === 'paid') return `${first} thank you. Invoice #${inv.number} (${money(inv.total, inv.currency)}) is paid. View it here: ${inv.pay_url}
+- ${brand}`;
+    if (inv.status !== 'unpaid') return `${first} invoice #${inv.number}: ${inv.pay_url}
+- ${brand}`;
+    const when = isOverdue(inv) ? `was due on ${day(inv.due_date)} and is still unpaid` : `is due on ${day(inv.due_date)}`;
+
+    return `${first} invoice #${inv.number} of ${money(inv.balance, inv.currency)} ${when}. Pay online, no login needed: ${inv.pay_url}
+- ${brand}`;
+}
+
+/**
+ * Share Invoice: the pay link by WhatsApp, Messenger, email or the device's own share sheet.
+ * WhatsApp links open the app on a phone and WhatsApp Desktop or Web on a PC.
+ */
+function ShareMenu({ inv, brand, onNotice, onReset }: { inv: InvoiceFull; brand: string; onNotice: (text: string) => void; onReset: () => void }) {
+    const text = shareMessage(inv, brand);
+    const enc = encodeURIComponent;
+    const open = (url: string) => window.open(url, '_blank', 'noopener');
+    const item = 'flex w-full cursor-pointer items-center gap-2 px-4 py-2 text-left text-slate-700 hover:bg-slate-50';
+    const canShare = typeof navigator.share === 'function';
+
+    const messenger = async () => {
+        // Messenger takes a link from a phone's app; on a PC the chat has to be picked first, so the message waits in the clipboard.
+        if (isMobile()) {
+            window.location.href = `fb-messenger://share/?link=${enc(inv.pay_url)}`;
+            return;
+        }
+        await copyText(text);
+        open('https://www.messenger.com/');
+        onNotice('Message copied. Paste it into the Messenger chat that just opened.');
+    };
+
+    return (
+        <Dropdown label="Share invoice" buttonClassName="ui-btn ui-btn-secondary h-9" button={<><Share2 size={14} /> Share <ChevronDown size={14} /></>} menuClassName="w-64 py-1 text-sm">
+            {inv.whatsapp_number && (
+                <button type="button" role="menuitem" className={item} onClick={() => open(`https://wa.me/${inv.whatsapp_number}?text=${enc(text)}`)}>
+                    <MessageCircle size={14} className="text-emerald-600" /> WhatsApp to client <span className="ml-auto text-xs text-slate-400">+{inv.whatsapp_number}</span>
+                </button>
+            )}
+            <button type="button" role="menuitem" className={item} onClick={() => open(`https://wa.me/?text=${enc(text)}`)}>
+                <MessageCircle size={14} className="text-emerald-600" /> {inv.whatsapp_number ? 'WhatsApp, pick a chat' : 'WhatsApp'}
+            </button>
+            <button type="button" role="menuitem" className={item} onClick={messenger}>
+                <MessagesSquare size={14} className="text-blue-600" /> Messenger
+            </button>
+            <a role="menuitem" className={item} href={`mailto:${inv.client.email}?subject=${enc(`Invoice #${inv.number}`)}&body=${enc(text)}`}>
+                <Mail size={14} className="text-slate-400" /> Email app
+            </a>
+            {canShare && (
+                <button type="button" role="menuitem" className={item} onClick={() => navigator.share({ title: `Invoice #${inv.number}`, text }).catch(() => undefined)}>
+                    <Share2 size={14} className="text-slate-400" /> More apps...
+                </button>
+            )}
+            <div className="my-1 border-t border-slate-100" />
+            <button type="button" role="menuitem" className={item} onClick={async () => { await copyText(inv.pay_url); onNotice('Pay link copied.'); }}>
+                <Link2 size={14} className="text-slate-400" /> Copy pay link
+            </button>
+            <button type="button" role="menuitem" className={item} onClick={async () => { await copyText(text); onNotice('Message with the pay link copied.'); }}>
+                <Copy size={14} className="text-slate-400" /> Copy message
+            </button>
+            <button
+                type="button"
+                role="menuitem"
+                className={item}
+                onClick={() => ask(`Make a new pay link for invoice #${inv.number}? The link already shared will stop working.`, onReset)}
+            >
+                <RefreshCw size={14} className="text-slate-400" /> New link
+            </button>
+        </Dropdown>
+    );
+}
+
 export function InvoiceView({ id, clientId, edit, onOpen, onGo }: {
     id: number; clientId: number; edit: boolean;
     onOpen: (id: number | null, edit?: boolean) => void;
@@ -111,6 +206,11 @@ function InvoiceScreen({ inv, clientId, edit, onOpen, onGo }: { inv: InvoiceFull
     const email = useMutation({ mutationFn: async () => (await api.post<{ message: string }>(`/invoices/${inv.id}/email`, { template })).data, onSuccess: (d) => setNotice(d.message) });
     const markUnpaid = useMutation({ mutationFn: () => api.post('/invoices/bulk', { invoice_ids: [inv.id], action: 'mark_unpaid' }), onSuccess: () => { refreshAll(); setNotice('Invoice marked unpaid.'); }, onError: (e) => alertDialog(errorMessage(e)) });
     const cancel = useMutation({ mutationFn: () => api.post(`/invoices/${inv.id}/cancel`), onSuccess: () => { refreshAll(); setNotice('Invoice cancelled.'); }, onError: (e) => alertDialog(errorMessage(e)) });
+    const resetLink = useMutation({
+        mutationFn: async () => (await api.post<InvoiceFull>(`/invoices/${inv.id}/pay-link`)).data,
+        onSuccess: (data) => { qc.setQueryData(['/invoices', inv.id], data); setNotice('New pay link made. The old link no longer works.'); },
+        onError: (e) => alertDialog(errorMessage(e)),
+    });
     const remove = useMutation({ mutationFn: () => api.delete(`/invoices/${inv.id}`), onSuccess: () => { refreshAll(); onOpen(null); }, onError: (e) => alertDialog(errorMessage(e)) });
     const viewAsClient = useMutation({
         mutationFn: () => api.post(`/clients/${inv.client.id}/impersonate`),
@@ -139,6 +239,7 @@ function InvoiceScreen({ inv, clientId, edit, onOpen, onGo }: { inv: InvoiceFull
                 >
                     <Eye size={14} /> View as Client
                 </Button>
+                <ShareMenu inv={inv} brand={brand} onNotice={setNotice} onReset={() => resetLink.mutate()} />
                 <Button variant="ghost" className="h-9" onClick={() => printInvoice(inv, brand, false)}><Printer size={14} /> Print</Button>
                 <Button variant="ghost" className="h-9" onClick={() => printInvoice(inv, brand, true)}><Download size={14} /> Download</Button>
                 {(editable || inv.payments.length === 0 || inv.status !== 'unpaid') && (

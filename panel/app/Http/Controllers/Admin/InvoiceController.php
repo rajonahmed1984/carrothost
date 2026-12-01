@@ -14,6 +14,7 @@ use App\Models\PaymentAttempt;
 use App\Services\CreditService;
 use App\Services\CustomerMailer;
 use App\Services\InvoiceActions;
+use App\Services\SmsService;
 use Illuminate\Support\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -90,6 +91,15 @@ class InvoiceController extends Controller
         );
 
         return response()->json($invoice->load('items'), 201);
+    }
+
+    /** A new pay link for the invoice; the one already shared stops working. */
+    public function resetPayLink(Invoice $invoice, BillingService $billing)
+    {
+        $invoice->resetPayToken();
+        ActivityLog::record('invoice.pay_link_reset', $invoice);
+
+        return $this->detail($invoice, $billing);
     }
 
     /** Add Payment: any gateway, with its own date and fee. Paying in full sets up what the invoice was for. */
@@ -245,6 +255,9 @@ class InvoiceController extends Controller
                 ->map(fn ($a) => [...$a->only('id', 'reference', 'external_id', 'amount', 'status', 'failure_reason', 'created_at'), 'gateway_name' => $gatewayName($a->gateway)]),
             'gateways' => collect(config('billing.gateways'))->map(fn ($g, $code) => ['code' => $code, 'name' => $g['name']])->values(),
             'company' => ['name' => config('app.name'), 'email' => config('billing.company_email'), 'pay_to' => config('billing.pay_to')],
+            // Share Invoice: the pay link, and the client's mobile for a WhatsApp chat straight to them.
+            'pay_url' => $invoice->payUrl(),
+            'whatsapp_number' => app(SmsService::class)->normalizeMobile($invoice->client?->phone),
         ];
     }
 
