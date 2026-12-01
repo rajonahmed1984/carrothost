@@ -183,4 +183,82 @@ class RegistrarLedgerTest extends TestCase
         $this->postJson('/api/registrars/stargate/sync')->assertJsonValidationErrors('registrar');
         $this->assertStringContainsString('blocking', (string) Registrar::where('code', 'stargate')->value('sync_error'));
     }
+
+    public function test_resellcube_transaction_fee_import_and_deposit_update(): void
+    {
+        Registrar::create([
+            'code' => 'resellcube', 'currency' => 'BDT', 'fee_percent' => '2.50',
+            'reseller_id' => '456', 'api_key' => 'rc-key',
+        ]);
+
+        Http::fake([
+            'httpapi.com/api/billing/reseller-transactions/search.json*' => Http::response([
+                'recsonpage' => '2', 'recsindb' => '2',
+                '1' => [
+                    'reseller_transaction.transactionid' => 'RC-1001',
+                    'reseller_transaction.transactiontype' => 'receipt',
+                    'reseller_transaction.transactiondate' => (string) now()->subDays(2)->timestamp,
+                    'reseller_transaction.description' => 'Funds added via SSLCommerz',
+                    'reseller_transaction.sellingamount' => '3200.00',
+                ],
+                '2' => [
+                    'reseller_transaction.transactionid' => 'RC-1002',
+                    'reseller_transaction.transactiontype' => 'invoice',
+                    'reseller_transaction.transactiondate' => (string) now()->subDay()->timestamp,
+                    'reseller_transaction.description' => 'Registration of example.com.bd for 2 years',
+                    'reseller_transaction.sellingamount' => '-3200.00',
+                ],
+            ]),
+            'httpapi.com/api/billing/reseller-balance.json*' => Http::response(['sellingcurrencybalance' => '0.00']),
+        ]);
+
+        // Show endpoint returns 2.5% fee
+        $this->getJson('/api/registrars/resellcube')->assertOk()
+            ->assertJsonPath('code', 'resellcube')
+            ->assertJsonPath('fee_percent', 2.5);
+
+        // Live transactions compute 2.5% fee: 3200 -> 80 fee -> 3280 total
+        $txns = $this->getJson('/api/registrars/resellcube/transactions')->assertOk()
+            ->assertJsonPath('fee_percent', 2.5);
+        $rows = collect($txns->json('rows'))->keyBy('id');
+        $this->assertSame('3200.00', $rows['RC-1001']['amount']);
+        $this->assertSame('80.00', $rows['RC-1001']['fee_amount']);
+        $this->assertSame('3280.00', $rows['RC-1001']['total_amount']);
+        $this->assertSame('3200.00', $rows['RC-1002']['amount']);
+        $this->assertSame('80.00', $rows['RC-1002']['fee_amount']);
+        $this->assertSame('3280.00', $rows['RC-1002']['total_amount']);
+
+        // Unfunded charge uses fallback rate (1 * 1.025 = 3280.00 BDT)
+        $this->postJson('/api/registrars/resellcube/charges', [
+            'type' => 'debit', 'charged_at' => now()->toDateString(), 'amount' => 3200, 'action' => 'register',
+        ])->assertOk()->assertJsonPath('charges.0.cost_bdt', 3280);
+
+        // Importing top-ups creates deposit with 2.5% fee (3200 + 80 = 3280)
+        $imported = $this->postJson('/api/registrars/resellcube/deposits/import')->assertOk();
+        $this->assertSame(1, $imported->json('imported'));
+        $this->assertSame('3200.00', $imported->json('ledger.deposits.0.amount_bdt'));
+        $this->assertSame('80.00', $imported->json('ledger.deposits.0.fee_bdt'));
+
+        // Re-importing skips already recorded references
+        $this->postJson('/api/registrars/resellcube/deposits/import')->assertOk()->assertJsonPath('imported', 0);
+
+        // Admin can update a deposit and update the registrar's fee %
+        $depositId = $imported->json('ledger.deposits.0.id');
+        $this->putJson("/api/registrars/resellcube/deposits/{$depositId}", [
+            'paid_on' => now()->subDays(2)->toDateString(),
+            'method' => 'bkash',
+            'amount_bdt' => 3200,
+            'fee_bdt' => 96,
+            'credited' => 3200,
+            'reference' => 'RC-1001',
+        ])->assertOk()->assertJsonPath('deposits.0.fee_bdt', '96.00');
+
+        $this->putJson('/api/registrars/resellcube/fee', ['fee_percent' => 3])
+            ->assertOk()
+            ->assertJsonPath('fee_percent', 3);
+
+        $this->getJson('/api/registrars/resellcube/transactions')->assertOk()
+            ->assertJsonPath('rows.0.fee_amount', '96.00')
+            ->assertJsonPath('rows.0.total_amount', '3296.00');
+    }
 }

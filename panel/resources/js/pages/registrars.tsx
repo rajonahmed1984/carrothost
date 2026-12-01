@@ -10,21 +10,21 @@ import { alertDialog, ask } from '../dialog';
 
 /* Domain registrars: API settings, the money held at each registrar, and what domains really cost and earn. */
 
-type WalletInfo = {
+export type WalletInfo = {
     code: string; currency: string; deposits: number; sent_bdt: number; fees_bdt: number; credited: number; spent: number; returned: number;
     balance: number; balance_bdt: number; unfunded: number; average_rate: number | null;
 };
-type Registrar = { code: string; name: string; reseller_id: string | null; has_api_key: boolean; currency: string; last_synced_at: string | null; sync_error: string | null; connection_ok: boolean | null; connection_error: string | null; connection_checked_at: string | null; wallet: WalletInfo;
+export type Registrar = { code: string; name: string; reseller_id: string | null; has_api_key: boolean; currency: string; fee_percent?: number; last_synced_at: string | null; sync_error: string | null; connection_ok: boolean | null; connection_error: string | null; connection_checked_at: string | null; wallet: WalletInfo;
     api_balance: string | null; api_balance_bdt: number | null; api_balance_at: string | null };
 /** The account history as the registrar keeps it: receipt = money added, debit = charge, credit = refund. */
-type RegistrarTxn = { id: string; type: 'receipt' | 'debit' | 'credit'; at: string; description: string; amount: string };
-type TxnPage = { page: number; pages: number; total: number; currency: string; balance: string | null; balance_bdt: number | null; balance_at: string | null; rows: RegistrarTxn[] };
-type Deposit = { id: number; paid_on: string; method: string; amount_bdt: string; fee_bdt: string; credited: string; reference: string | null; note: string | null; rate: number };
-type Charge = {
+export type RegistrarTxn = { id: string; type: 'receipt' | 'debit' | 'credit'; at: string; description: string; amount: string; fee_amount: string; total_amount: string };
+export type TxnPage = { page: number; pages: number; total: number; currency: string; fee_percent: number; recorded_references?: string[]; balance: string | null; balance_bdt: number | null; balance_at: string | null; rows: RegistrarTxn[] };
+export type Deposit = { id: number; paid_on: string; method: string; amount_bdt: string; fee_bdt: string; credited: string; reference: string | null; note: string | null; rate: number };
+export type Charge = {
     id: number; type: 'debit' | 'credit'; charged_at: string; description: string | null; amount: string; action: string; source: 'sync' | 'manual';
     domain_id: number | null; domain: { id: number; name: string; client_id: number } | null; cost_bdt: number; unfunded: boolean;
 };
-type Ledger = { wallet: WalletInfo; deposits: Deposit[]; charges: Charge[] };
+export type Ledger = { wallet: WalletInfo; deposits: Deposit[]; charges: Charge[] };
 type Cell = { sales: number; cost: number; profit: number; estimated?: number };
 type DomainCost = { domain_id: number; domain: string; registrar: string; client_id: number | null; sales: number; cost: number; estimated: number; profit: number; last_paid: string; cost_source: 'actual' | 'estimated' | 'mixed' | 'none' };
 type Report = {
@@ -46,12 +46,12 @@ type Report = {
     unpriced: { registrar: string; tld: string; action: string; reason: 'no_price' | 'no_rate' }[];
 };
 
-const actions = ['register', 'renew', 'transfer', 'other'];
-const label = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
-const inCurrency = (v: string | number, currency: string) => money(v, currency);
+export const actions = ['register', 'renew', 'transfer', 'other'];
+export const label = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
+export const inCurrency = (v: string | number, currency: string) => money(v, currency);
 const marginOf = (c: Cell) => (c.sales > 0 ? (c.profit / c.sales) * 100 : null);
 const today = () => new Date().toISOString().slice(0, 10);
-const refreshKeys = (qc: ReturnType<typeof useQueryClient>, code: string) => {
+export const refreshKeys = (qc: ReturnType<typeof useQueryClient>, code: string) => {
     qc.invalidateQueries({ queryKey: ['registrars'] });
     qc.invalidateQueries({ queryKey: ['/registrars/profit'] });
     qc.invalidateQueries({ queryKey: ['/registrars/ledger', code] });
@@ -59,13 +59,14 @@ const refreshKeys = (qc: ReturnType<typeof useQueryClient>, code: string) => {
 
 /* ---------- Settings ---------- */
 
-function RegistrarForm({ registrar, onClose }: { registrar: Registrar; onClose: () => void }) {
+export function RegistrarForm({ registrar, onClose }: { registrar: Registrar; onClose: () => void }) {
     const qc = useQueryClient();
     const [resellerId, setResellerId] = useState(registrar.reseller_id ?? '');
     const [apiKey, setApiKey] = useState('');
     const [currency, setCurrency] = useState(registrar.currency);
+    const [feePercent, setFeePercent] = useState(String(registrar.fee_percent ?? 0));
     const save = useMutation({
-        mutationFn: () => api.put(`/registrars/${registrar.code}`, { reseller_id: resellerId, api_key: apiKey, currency }),
+        mutationFn: () => api.put(`/registrars/${registrar.code}`, { reseller_id: resellerId, api_key: apiKey, currency, fee_percent: feePercent === '' ? 0 : Number(feePercent) }),
         onSuccess: () => { refreshKeys(qc, registrar.code); onClose(); },
     });
 
@@ -76,9 +77,14 @@ function RegistrarForm({ registrar, onClose }: { registrar: Registrar; onClose: 
                 <Field label="API key" hint={registrar.has_api_key ? 'Saved. Press the eye to see it, or type a new one to replace it.' : 'Stored encrypted'}>
                     <SecretInput value={apiKey} onChange={setApiKey} saved={!!registrar.has_api_key} reveal={async () => (await api.post<{ value: string }>(`/secrets/registrars/${registrar.code}`)).data} />
                 </Field>
-                <Field label="Account currency" hint="What the registrar bills and holds your balance in">
-                    <Select value={currency} onChange={(e) => setCurrency(e.target.value)}><option value="BDT">BDT</option><option value="USD">USD</option></Select>
-                </Field>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="Account currency" hint="What the registrar bills and holds your balance in">
+                        <Select value={currency} onChange={(e) => setCurrency(e.target.value)}><option value="BDT">BDT</option><option value="USD">USD</option></Select>
+                    </Field>
+                    <Field label="Transaction Fee (%)" hint="Added per transaction (e.g. 2.5% -> 80 on 3,200)">
+                        <Input type="number" min="0" max="100" step="0.01" value={feePercent} onChange={(e) => setFeePercent(e.target.value)} />
+                    </Field>
+                </div>
                 {currency !== 'BDT' && <p className="text-xs text-slate-500">The BDT rate for {currency} is set in <Link className="table-action-link" to="/admin/settings?tab=currencies">Settings &gt; Currencies</Link>.</p>}
                 <ErrorNote error={save.error} />
                 <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button disabled={save.isPending}>Save registrar</Button></div>
@@ -92,7 +98,7 @@ const testRegistrar = async (code: string) => (await api.post<{ ok: boolean; mes
 /** A saved result older than this is re-checked quietly when the page opens. */
 const RECHECK_AFTER_MS = 10 * 60 * 1000;
 
-function ConnectionStatus({ registrar, checking }: { registrar: Registrar; checking: boolean }) {
+export function ConnectionStatus({ registrar, checking }: { registrar: Registrar; checking: boolean }) {
     if (checking) return <Status value="checking" />;
     if (!registrar.has_api_key) return <span title="Save the reseller ID and API key first."><Status value="not_connected" /></span>;
     if (registrar.connection_ok === null) return <Status value="not_checked" />;
@@ -103,7 +109,7 @@ function ConnectionStatus({ registrar, checking }: { registrar: Registrar; check
     return <span title={title} className="cursor-help"><Status value={registrar.connection_ok ? 'connected' : 'not_connected'} /></span>;
 }
 
-function TestButton({ code }: { code: string }) {
+export function TestButton({ code }: { code: string }) {
     const qc = useQueryClient();
     const test = useMutation({
         mutationFn: () => testRegistrar(code),
@@ -115,7 +121,7 @@ function TestButton({ code }: { code: string }) {
     return <Button variant="link" disabled={test.isPending} onClick={() => test.mutate()}>{test.isPending ? 'Testing...' : 'Test'}</Button>;
 }
 
-function SyncButton({ code }: { code: string }) {
+export function SyncButton({ code }: { code: string }) {
     const qc = useQueryClient();
     const sync = useMutation({
         mutationFn: async () => (await api.post<{ message: string }>(`/registrars/${code}/sync`)).data,
@@ -189,7 +195,7 @@ function DomainCosts({ rows, nameOf, domainUrl }: { rows: DomainCost[]; nameOf: 
 type DomainHit = { id: number; name: string; client?: { name: string } };
 
 /** Search the panel's domains by name and pick one. */
-function DomainPicker({ value, onChange }: { value: { id: number; name: string } | null; onChange: (d: { id: number; name: string } | null) => void }) {
+export function DomainPicker({ value, onChange }: { value: { id: number; name: string } | null; onChange: (d: { id: number; name: string } | null) => void }) {
     const [search, setSearch] = useState('');
     const [term, setTerm] = useState('');
     const hits = useQuery({
@@ -247,98 +253,11 @@ function MatchCharge({ code, chargeId, action }: { code: string; chargeId: numbe
     return <div className="w-56"><DomainPicker value={null} onChange={(d) => d && save.mutate(d)} /></div>;
 }
 
-const txnStyle: Record<RegistrarTxn['type'], [string, string, string]> = {
+export const txnStyle: Record<RegistrarTxn['type'], [string, string, string]> = {
     receipt: ['Payment', 'bg-emerald-50 text-emerald-700', 'text-emerald-700'],
     debit: ['Charge', 'bg-rose-50 text-rose-700', 'text-slate-900'],
     credit: ['Refund', 'bg-sky-50 text-sky-700', 'text-sky-700'],
 };
-
-/** Payments into the account, charges and refunds, read live from the registrar, newest first. */
-function RegistrarHistory({ registrar }: { registrar: Registrar }) {
-    const qc = useQueryClient();
-    const [page, setPage] = useState(1);
-    const history = useQuery({
-        queryKey: ['/registrars/transactions', registrar.code, page],
-        queryFn: async () => (await api.get<TxnPage>(`/registrars/${registrar.code}/transactions`, { params: { page } })).data,
-        placeholderData: keepPreviousData,
-        retry: false,
-    });
-    // Opening the history also re-reads the balance, so the list behind the modal catches up.
-    useEffect(() => { if (history.data) qc.invalidateQueries({ queryKey: ['registrars'] }); }, [history.data?.balance]);
-    const cur = registrar.currency;
-
-    if (history.isError) return <ErrorNote error={history.error} />;
-    if (!history.data) return <p className="py-8 text-center text-sm text-slate-500">Reading the history from {registrar.name}...</p>;
-    const d = history.data;
-
-    return (
-        <div className="space-y-3">
-            {d.rows.length === 0 ? <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">The registrar has no transactions on this account yet.</p> : (
-                <div className="overflow-hidden rounded-xl border border-slate-200">
-                    <ul className="divide-y divide-slate-100 md:hidden">
-                        {d.rows.map((t) => (
-                            <li key={t.id} className="flex items-start justify-between gap-3 px-3 py-2.5 text-sm">
-                                <div className="min-w-0">
-                                    <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase ${txnStyle[t.type][1]}`}>{txnStyle[t.type][0]}</span>
-                                    <div className="mt-1 text-slate-700">{t.description || '-'}</div>
-                                    <div className="text-[11px] text-slate-500">{new Date(t.at).toLocaleString()}</div>
-                                </div>
-                                <span className={`shrink-0 font-semibold tabular-nums ${txnStyle[t.type][2]}`}>{t.type === 'debit' ? '-' : '+'}{inCurrency(t.amount, cur)}</span>
-                            </li>
-                        ))}
-                    </ul>
-                    <table className="hidden w-full text-sm md:table">
-                        <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-500"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Description</th><th className="px-3 py-2 text-right">Amount</th></tr></thead>
-                        <tbody className="divide-y divide-slate-100">
-                            {d.rows.map((t) => (
-                                <tr key={t.id}>
-                                    <td className="px-3 py-2 whitespace-nowrap tabular-nums">{new Date(t.at).toLocaleDateString('en-GB')}<span className="block text-[11px] text-slate-500">{new Date(t.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></td>
-                                    <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${txnStyle[t.type][1]}`}>{txnStyle[t.type][0]}</span></td>
-                                    <td className="px-3 py-2 text-slate-700">{t.description || '-'}</td>
-                                    <td className={`px-3 py-2 text-right font-semibold whitespace-nowrap tabular-nums ${txnStyle[t.type][2]}`}>{t.type === 'debit' ? '-' : '+'}{inCurrency(t.amount, cur)}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            )}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                <span>{d.total} transaction(s) at {registrar.name}{history.isFetching ? ' · loading...' : ''}</span>
-                {d.pages > 1 && (
-                    <span className="flex items-center gap-2">
-                        <Button type="button" variant="ghost" disabled={page <= 1 || history.isFetching} onClick={() => setPage(page - 1)}>Newer</Button>
-                        <span>Page {d.page} of {d.pages}</span>
-                        <Button type="button" variant="ghost" disabled={page >= d.pages || history.isFetching} onClick={() => setPage(page + 1)}>Older</Button>
-                    </span>
-                )}
-            </div>
-        </div>
-    );
-}
-
-export function WalletModal({ registrar, onClose }: { registrar: Registrar; onClose: () => void }) {
-    const qc = useQueryClient();
-    const fresh = qc.getQueryData<Registrar[]>(['registrars'])?.find((r) => r.code === registrar.code) ?? registrar;
-    const cur = registrar.currency;
-
-    return (
-        <Modal wide title={`${registrar.name} wallet`} onClose={onClose}>
-            <div className="space-y-4">
-                <div className="grid gap-2 sm:grid-cols-2">
-                    <div className="rounded-xl bg-emerald-50 px-3 py-2.5 ring-1 ring-emerald-100">
-                        <div className="text-xs text-emerald-800">Available balance</div>
-                        <div className="text-lg font-bold text-emerald-900 tabular-nums">{fresh.api_balance === null ? '-' : inCurrency(fresh.api_balance, cur)}</div>
-                        <div className="text-[11px] text-emerald-800/80">{fresh.api_balance_bdt !== null && cur !== 'BDT' ? `worth ${money(fresh.api_balance_bdt)} · ` : ''}{fresh.api_balance_at ? `read ${new Date(fresh.api_balance_at).toLocaleString()}` : 'not read yet'}</div>
-                    </div>
-                    <div className="rounded-xl bg-slate-50 px-3 py-2.5"><div className="text-xs text-slate-500">Spent on domains</div><div className="font-semibold text-slate-900 tabular-nums">{inCurrency(fresh.wallet.spent, cur)}</div><div className="text-[11px] text-slate-500">{fresh.last_synced_at ? `synced charges · last sync ${new Date(fresh.last_synced_at).toLocaleDateString('en-GB')}` : 'not synced yet'}</div></div>
-                </div>
-
-                <h3 className="border-b border-slate-200 pb-2 text-sm font-semibold text-slate-800">Transactions</h3>
-                <RegistrarHistory registrar={registrar} />
-            </div>
-        </Modal>
-    );
-}
 
 /* ---------- Report ---------- */
 
@@ -528,7 +447,6 @@ function DomainProfitReport({ registrars }: { registrars: Registrar[] }) {
 export function RegistrarsPage() {
     const query = useQuery({ queryKey: ['registrars'], queryFn: async () => (await api.get<Registrar[]>('/registrars')).data });
     const [editing, setEditing] = useState<Registrar | null>(null);
-    const [wallet, setWallet] = useState<Registrar | null>(null);
     const qc = useQueryClient();
     const [checking, setChecking] = useState<string[]>([]);
     const checked = useRef(new Set<string>());
@@ -555,15 +473,23 @@ export function RegistrarsPage() {
                         rows={query.data ?? []}
                         empty="No registrars."
                         columns={[
-                            { header: 'Registrar', cell: (r) => <span className="font-medium">{r.name}</span> },
+                            {
+                                header: 'Registrar',
+                                cell: (r) => (
+                                    <Link to={`/admin/settings/registrars/${r.code}/wallet`} className="table-action-link font-medium">
+                                        {r.name}
+                                    </Link>
+                                ),
+                            },
                             { header: 'Reseller ID', cell: (r) => r.reseller_id ?? '-' },
                             { header: 'Currency', cell: (r) => r.currency },
+                            { header: 'Fee %', cell: (r) => `${r.fee_percent ?? 0}%`, align: 'right' },
                             { header: 'Connection', cell: (r) => <ConnectionStatus registrar={r} checking={checking.includes(r.code)} /> },
                             { header: 'Wallet Balance', cell: (r) => (
-                                <button type="button" className="table-action-link text-right tabular-nums" onClick={() => setWallet(r)} title={r.api_balance_at ? `Available at the registrar, read ${new Date(r.api_balance_at).toLocaleString()}` : 'Not read from the registrar yet: sync to read it'}>
+                                <Link to={`/admin/settings/registrars/${r.code}/wallet`} className="table-action-link block text-right tabular-nums" title={r.api_balance_at ? `Available at the registrar, read ${new Date(r.api_balance_at).toLocaleString()}` : 'Open wallet & transactions'}>
                                     {r.api_balance === null ? '-' : inCurrency(r.api_balance, r.currency)}
                                     <span className="block text-[11px] text-slate-500">{r.api_balance === null ? 'Sync to read the balance' : r.currency !== 'BDT' && r.api_balance_bdt !== null ? `worth ${money(r.api_balance_bdt)}` : 'available'}</span>
-                                </button>
+                                </Link>
                             ), align: 'right' },
                             {
                                 header: 'Last Sync',
@@ -571,14 +497,13 @@ export function RegistrarsPage() {
                                     ? <span title={r.sync_error} className="inline-flex max-w-56 items-center gap-1 truncate text-xs text-rose-600"><AlertTriangle size={12} className="shrink-0" /> {r.sync_error}</span>
                                     : <span className="text-xs text-slate-500">{r.last_synced_at ? new Date(r.last_synced_at).toLocaleString() : 'Never'}</span>,
                             },
-                            { header: '', cell: (r) => <div className="flex justify-end gap-3"><SyncButton code={r.code} /><Button variant="link" onClick={() => setWallet(r)}><Wallet size={12} /> Wallet</Button><TestButton code={r.code} /><Button variant="link" onClick={() => setEditing(r)}>Edit</Button></div>, align: 'right' },
+                            { header: '', cell: (r) => <div className="flex justify-end gap-3"><SyncButton code={r.code} /><Link to={`/admin/settings/registrars/${r.code}/wallet`} className="table-action-link inline-flex items-center gap-1 text-xs font-semibold"><Wallet size={12} /> Wallet</Link><TestButton code={r.code} /><Button variant="link" onClick={() => setEditing(r)}>Edit</Button></div>, align: 'right' },
                         ]}
                     />
                 </QueryState>
             </Card>
             {query.data && <DomainProfitReport registrars={query.data} />}
             {editing && <RegistrarForm registrar={editing} onClose={() => setEditing(null)} />}
-            {wallet && <WalletModal registrar={wallet} onClose={() => setWallet(null)} />}
         </div>
     );
 }

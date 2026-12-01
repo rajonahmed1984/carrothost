@@ -15,6 +15,7 @@ import { ProductEditPage, ProductsPage, ServerAccountsPage, ServersPage, TldsPag
 import { VpsProfitPage } from './pages/vps-profit';
 import { IncomeExpenseReportPage } from './pages/income-expense-report';
 import { RegistrarsPage } from './pages/registrars';
+import { RegistrarWalletPage } from './pages/registrar-wallet';
 import { SettingsPage, settings } from './pages/settings';
 import { CustomerArea } from './pages/customer';
 import { DomainDetailPage, OrderDetailPage, ServiceDetailPage } from './pages/records';
@@ -166,7 +167,11 @@ function Shell({ me }: { me: Me }) {
     const section = pathname.startsWith('/admin')
         ? (pathname.split('/')[2] ? `/admin/${pathname.split('/')[2]}` : '/admin/dashboard')
         : `/${pathname.split('/')[1] ?? ''}`;
-    const title = pathname.includes('/servers-config/') ? 'Server Accounts' : (pageTitles[pathname] ?? pageTitles[section] ?? 'Overview');
+    const title = pathname.includes('/servers-config/')
+        ? 'Server Accounts'
+        : pathname.includes('/settings/registrars/')
+            ? 'Registrar Wallet'
+            : (pageTitles[pathname] ?? pageTitles[section] ?? 'Overview');
 
     useEffect(() => {
         document.title = `${title} | ${brand} Admin`;
@@ -290,6 +295,8 @@ function Shell({ me }: { me: Me }) {
                         <Route path="/admin/settings/servers/:id" element={<Navigate to="/admin/settings/servers-config/:id/accounts" replace />} />
                         <Route path="/admin/settings/servers" element={<Navigate to="/admin/settings/servers-config" replace />} />
                         <Route path="/admin/settings/registrars" element={<RegistrarsPage />} />
+                        <Route path="/admin/settings/registrars/:code/wallet" element={<RegistrarWalletPage />} />
+                        <Route path="/admin/settings/registrars/:code" element={<RegistrarWalletPage />} />
                         {['gateways', 'registrars'].map((page) => (
                             <Route key={page} path={`/admin/${page}`} element={<Navigate to={`/admin/settings/${page}`} replace />} />
                         ))}

@@ -24,23 +24,41 @@ class RegistrarController extends Controller
     {
         $saved = Registrar::all()->keyBy('code');
 
-        return collect(config('billing.registrars'))->map(fn ($registrar, $code) => [
+        return collect(config('billing.registrars'))
+            ->map(fn ($registrar, $code) => $this->summarize($code, $saved->get($code), $ledger))
+            ->values();
+    }
+
+    public function show(string $code, RegistrarLedger $ledger)
+    {
+        $this->known($code);
+
+        return $this->summarize($code, Registrar::where('code', $code)->first(), $ledger);
+    }
+
+    private function summarize(string $code, ?Registrar $saved, RegistrarLedger $ledger): array
+    {
+        $config = config("billing.registrars.{$code}");
+        $currency = $saved?->currency ?? ($code === 'resellcube' ? 'BDT' : 'USD');
+
+        return [
             'code' => $code,
-            'name' => $registrar['name'],
-            'reseller_id' => $saved->get($code)?->reseller_id,
-            'has_api_key' => (bool) $saved->get($code)?->api_key,
-            'currency' => $saved->get($code)?->currency ?? 'USD',
-            'api_balance' => $saved->get($code)?->api_balance,
+            'name' => $config['name'],
+            'reseller_id' => $saved?->reseller_id,
+            'has_api_key' => (bool) $saved?->api_key,
+            'currency' => $currency,
+            'fee_percent' => $saved?->effectiveFeePercent() ?? Registrar::defaultFeeFor($code),
+            'api_balance' => $saved?->api_balance,
             // The registrar's balance is the money really available there, so it leads the column.
-            'api_balance_bdt' => $saved->get($code)?->api_balance === null ? null : round(Currency::toBase($saved->get($code)->api_balance, $saved->get($code)->currency ?? 'USD'), 2),
-            'api_balance_at' => $saved->get($code)?->api_balance_at?->toISOString(),
-            'last_synced_at' => $saved->get($code)?->last_synced_at?->toISOString(),
-            'sync_error' => $saved->get($code)?->sync_error,
-            'connection_ok' => $saved->get($code)?->connection_ok,
-            'connection_error' => $saved->get($code)?->connection_error,
-            'connection_checked_at' => $saved->get($code)?->connection_checked_at?->toISOString(),
+            'api_balance_bdt' => $saved?->api_balance === null ? null : round(Currency::toBase($saved->api_balance, $currency), 2),
+            'api_balance_at' => $saved?->api_balance_at?->toISOString(),
+            'last_synced_at' => $saved?->last_synced_at?->toISOString(),
+            'sync_error' => $saved?->sync_error,
+            'connection_ok' => $saved?->connection_ok,
+            'connection_error' => $saved?->connection_error,
+            'connection_checked_at' => $saved?->connection_checked_at?->toISOString(),
             'wallet' => $ledger->ledger($code)['wallet'],
-        ])->values();
+        ];
     }
 
     /** Sales, cost and profit of domains by month: GET registrars/profit?from=2026-01&to=2026-11&registrar=resellcube */
@@ -114,39 +132,71 @@ class RegistrarController extends Controller
             throw ValidationException::withMessages(['registrar' => 'The registrar did not answer: '.$e->getMessage()]);
         }
 
+        $feePercent = $registrar->effectiveFeePercent();
+        $recordedRefs = RegistrarDeposit::where('registrar_code', $code)->whereNotNull('reference')->pluck('reference')->all();
+
         return [
             'page' => $page,
             'pages' => $pages,
             'total' => $total,
             'currency' => $registrar->currency,
+            'fee_percent' => $feePercent,
+            'recorded_references' => $recordedRefs,
             'balance' => $registrar->api_balance,
             'balance_bdt' => $registrar->api_balance === null ? null : round(Currency::toBase($registrar->api_balance, $registrar->currency), 2),
             'balance_at' => $registrar->api_balance_at?->toISOString(),
-            'rows' => $list->map(fn ($r) => [
-                'id' => $r['id'],
-                // receipt = money added to the account; debit = a charge; credit = a refund.
-                'type' => $r['type'],
-                'at' => $r['at']->toISOString(),
-                'description' => $r['description'],
-                'amount' => $r['amount'],
-            ]),
+            'rows' => $list->map(function ($r) use ($feePercent) {
+                $amount = (float) $r['amount'];
+                // Refunds (credit) do not add a gateway/transaction fee on top.
+                $fee = $r['type'] === 'credit' ? 0.0 : round($amount * ($feePercent / 100), 2);
+
+                return [
+                    'id' => $r['id'],
+                    // receipt = money added to the account; debit = a charge; credit = a refund.
+                    'type' => $r['type'],
+                    'at' => $r['at']->toISOString(),
+                    'description' => $r['description'],
+                    'amount' => $r['amount'],
+                    'fee_amount' => number_format($fee, 2, '.', ''),
+                    'total_amount' => number_format($amount + $fee, 2, '.', ''),
+                ];
+            }),
         ];
+    }
+
+    public function updateFee(Request $request, string $code, RegistrarLedger $ledger)
+    {
+        $this->known($code);
+        $data = $request->validate(['fee_percent' => 'required|numeric|min:0|max:100']);
+
+        $registrar = Registrar::firstOrNew(['code' => $code]);
+        if (! $registrar->exists) {
+            $registrar->currency = $code === 'resellcube' ? 'BDT' : 'USD';
+        }
+        $registrar->fee_percent = number_format((float) $data['fee_percent'], 2, '.', '');
+        $registrar->save();
+
+        ActivityLog::record('registrar.fee_updated', $registrar, ['fee_percent' => $registrar->fee_percent]);
+
+        return $this->show($code, $ledger);
     }
 
     public function storeDeposit(Request $request, string $code, RegistrarLedger $ledger)
     {
         $this->known($code);
-        $data = $request->validate([
-            'paid_on' => 'required|date|before_or_equal:today',
-            'method' => ['required', Rule::in(RegistrarDeposit::METHODS)],
-            'amount_bdt' => 'required|numeric|min:0.01|max:999999999',
-            'fee_bdt' => 'nullable|numeric|min:0|max:999999999',
-            'credited' => 'required|numeric|min:0.01|max:999999999',
-            'reference' => 'nullable|string|max:255',
-            'note' => 'nullable|string|max:255',
-        ]);
+        $data = $this->depositFields($request);
         $deposit = RegistrarDeposit::create([...$data, 'registrar_code' => $code, 'fee_bdt' => $data['fee_bdt'] ?? 0]);
         ActivityLog::record('registrar.deposit_added', context: ['registrar' => $code, 'amount_bdt' => $deposit->amount_bdt, 'credited' => $deposit->credited]);
+
+        return $this->ledger($code, $ledger);
+    }
+
+    public function updateDeposit(Request $request, string $code, RegistrarDeposit $deposit, RegistrarLedger $ledger)
+    {
+        abort_unless($deposit->registrar_code === $code, 404);
+        $data = $this->depositFields($request);
+        $deposit->update([...$data, 'fee_bdt' => $data['fee_bdt'] ?? 0]);
+        ActivityLog::record('registrar.deposit_updated', context: ['registrar' => $code, 'deposit_id' => $deposit->id, 'amount_bdt' => $deposit->amount_bdt, 'fee_bdt' => $deposit->fee_bdt]);
 
         return $this->ledger($code, $ledger);
     }
@@ -158,6 +208,86 @@ class RegistrarController extends Controller
         ActivityLog::record('registrar.deposit_deleted', context: ['registrar' => $code, 'amount_bdt' => $deposit->amount_bdt]);
 
         return $this->ledger($code, $ledger);
+    }
+
+    /** Imports unrecorded receipt (top-up) transactions from the registrar into registrar_deposits with its fee %. */
+    public function importDeposits(string $code, RegistrarSync $sync, RegistrarLedger $ledger)
+    {
+        $this->known($code);
+        $registrar = Registrar::where('code', $code)->first();
+        if (! $registrar?->api_key || ! $registrar->reseller_id) {
+            throw ValidationException::withMessages(['registrar' => 'Save the reseller ID and API key first.']);
+        }
+
+        $client = new LogicBoxesClient($registrar);
+        $existingRefs = RegistrarDeposit::where('registrar_code', $code)->whereNotNull('reference')->pluck('reference')->flip();
+        $feePct = $registrar->effectiveFeePercent();
+        $rate = Currency::bdtRate($registrar->currency ?? 'USD') ?? 1.0;
+        $imported = 0;
+
+        try {
+            for ($page = 1; $page <= 10; $page++) {
+                $result = $client->transactions($page, 100);
+                $rows = collect($result)->filter(fn ($row, $key) => is_array($row) && is_numeric($key));
+                if ($rows->isEmpty()) {
+                    break;
+                }
+
+                foreach ($rows as $row) {
+                    $parsed = $sync->parse($row);
+                    if (! $parsed || $parsed['type'] !== 'receipt' || $existingRefs->has($parsed['id'])) {
+                        continue;
+                    }
+
+                    $credited = (float) $parsed['amount'];
+                    $amountBdt = round($credited * $rate, 2);
+                    $feeBdt = round($amountBdt * ($feePct / 100), 2);
+
+                    RegistrarDeposit::create([
+                        'registrar_code' => $code,
+                        'paid_on' => $parsed['at']->toDateString(),
+                        'method' => 'other',
+                        'amount_bdt' => number_format($amountBdt, 2, '.', ''),
+                        'fee_bdt' => number_format($feeBdt, 2, '.', ''),
+                        'credited' => number_format($credited, 2, '.', ''),
+                        'reference' => $parsed['id'],
+                        'note' => mb_substr($parsed['description'] ?: 'Imported from registrar transactions', 0, 255),
+                    ]);
+                    $existingRefs->put($parsed['id'], true);
+                    $imported++;
+                }
+
+                $total = (int) ($result['recsindb'] ?? 0);
+                if ($rows->count() < 100 || $page * 100 >= $total) {
+                    break;
+                }
+            }
+        } catch (Throwable $e) {
+            throw ValidationException::withMessages(['registrar' => 'The registrar did not answer: '.$e->getMessage()]);
+        }
+
+        ActivityLog::record('registrar.deposits_imported', $registrar, ['imported' => $imported]);
+
+        return [
+            'imported' => $imported,
+            'message' => $imported > 0
+                ? "Imported {$imported} top-up transaction(s) with {$feePct}% fee."
+                : 'All top-up transactions from the registrar are already recorded.',
+            'ledger' => $this->ledger($code, $ledger),
+        ];
+    }
+
+    private function depositFields(Request $request): array
+    {
+        return $request->validate([
+            'paid_on' => 'required|date|before_or_equal:today',
+            'method' => ['required', Rule::in(RegistrarDeposit::METHODS)],
+            'amount_bdt' => 'required|numeric|min:0.01|max:999999999',
+            'fee_bdt' => 'nullable|numeric|min:0|max:999999999',
+            'credited' => 'required|numeric|min:0.01|max:999999999',
+            'reference' => 'nullable|string|max:255',
+            'note' => 'nullable|string|max:255',
+        ]);
     }
 
     /** A charge entered by hand, for when the registrar cannot be synced. */
@@ -260,6 +390,7 @@ class RegistrarController extends Controller
             'reseller_id' => 'required|string|max:32',
             'api_key' => 'nullable|string|max:255',
             'currency' => 'sometimes|in:BDT,USD',
+            'fee_percent' => 'sometimes|numeric|min:0|max:100',
         ]);
 
         // A blank key on edit means "keep the current one".
@@ -267,7 +398,11 @@ class RegistrarController extends Controller
             unset($data['api_key']);
         }
 
-        $registrar = Registrar::firstOrNew(['code' => $code])->fill($data);
+        $registrar = Registrar::firstOrNew(['code' => $code]);
+        if (! $registrar->exists && ! array_key_exists('fee_percent', $data)) {
+            $data['fee_percent'] = Registrar::defaultFeeFor($code);
+        }
+        $registrar->fill($data);
 
         // New login details: the last test no longer says anything about this account.
         if ($registrar->isDirty(['reseller_id', 'api_key'])) {

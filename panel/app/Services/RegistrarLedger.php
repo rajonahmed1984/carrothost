@@ -31,7 +31,9 @@ class RegistrarLedger
      */
     public function ledger(string $code): array
     {
-        $currency = Registrar::where('code', $code)->value('currency') ?? 'USD';
+        $registrar = Registrar::where('code', $code)->first();
+        $currency = $registrar?->currency ?? 'USD';
+        $feePercent = $registrar?->effectiveFeePercent() ?? Registrar::defaultFeeFor($code);
         $deposits = RegistrarDeposit::where('registrar_code', $code)->orderBy('paid_on')->orderBy('id')->get();
         $charges = RegistrarCharge::where('registrar_code', $code)->orderBy('charged_at')->orderBy('id')->get();
 
@@ -41,8 +43,9 @@ class RegistrarLedger
             ->sortBy([['at', 'asc'], ['order', 'asc']])->values();
 
         $lots = []; // [remaining, rate]
-        // Before any deposit, spending is priced at the rate in Settings > Currencies, if there is one.
-        $lastRate = Currency::bdtRate($currency);
+        // Before any deposit, spending is priced at the rate in Settings > Currencies (plus any registrar transaction fee %), if there is one.
+        $baseRate = Currency::bdtRate($currency);
+        $lastRate = $baseRate !== null ? $baseRate * (1 + $feePercent / 100) : null;
         $costs = [];
         $unfunded = 0.0;
         $spent = 0.0;

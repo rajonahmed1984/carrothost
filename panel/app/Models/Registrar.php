@@ -13,7 +13,17 @@ class Registrar extends Model
 
     protected function casts(): array
     {
-        return ['api_key' => 'encrypted', 'last_synced_at' => 'datetime', 'tlds_synced_at' => 'datetime', 'connection_ok' => 'boolean', 'connection_checked_at' => 'datetime', 'api_balance' => 'decimal:2', 'api_balance_at' => 'datetime'];
+        return ['api_key' => 'encrypted', 'fee_percent' => 'decimal:2', 'last_synced_at' => 'datetime', 'tlds_synced_at' => 'datetime', 'connection_ok' => 'boolean', 'connection_checked_at' => 'datetime', 'api_balance' => 'decimal:2', 'api_balance_at' => 'datetime'];
+    }
+
+    public static function defaultFeeFor(string $code): float
+    {
+        return $code === 'resellcube' ? 2.5 : 0.0;
+    }
+
+    public function effectiveFeePercent(): float
+    {
+        return $this->fee_percent !== null ? (float) $this->fee_percent : self::defaultFeeFor((string) $this->code);
     }
 
     /**
@@ -35,10 +45,15 @@ class Registrar extends Model
         return null;
     }
 
-    /** BDT per 1 unit of the account currency: 1 for BDT, else the rate in Settings > Currencies, else the deposits' average. */
+    /** BDT per 1 unit of the account currency (including transaction fee %): 1 for BDT, else the rate in Settings > Currencies, else the deposits' average. */
     public function bdtRate(?float $depositAverage = null): ?float
     {
-        return Currency::bdtRate($this->currency ?? 'USD') ?? ($depositAverage ?: null);
+        $base = Currency::bdtRate($this->currency ?? 'USD');
+        if ($base !== null) {
+            return round($base * (1 + $this->effectiveFeePercent() / 100), 6);
+        }
+
+        return $depositAverage ?: null;
     }
 
     /** Remembers whether the last API call got through, for the Connection column. */
