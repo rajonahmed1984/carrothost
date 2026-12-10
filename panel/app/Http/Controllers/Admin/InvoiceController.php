@@ -29,11 +29,10 @@ class InvoiceController extends Controller
             ->when($request->query('q'), fn ($query, $q) => $query->where(fn ($w) => $w
                 ->where('number', 'like', "%{$q}%")
                 ->orWhereHas('client', fn ($c) => $c->where('name', 'like', "%{$q}%")->orWhere('company', 'like', "%{$q}%")->orWhere('email', 'like', "%{$q}%"))))
-            ->when($request->query('status'), function ($q, $status) {
-                if ($status === 'overdue') {
-                    return $q->where('status', 'unpaid')->whereDate('due_date', '<', today());
-                }
-                return $q->where('status', $status);
+            ->when($request->query('status'), fn ($q, $status) => match ($status) {
+                'overdue' => $q->overdue(),
+                'unpaid' => $q->unpaidNotOverdue(),
+                default => $q->where('status', $status),
             })
             ->latest('id')
             ->paginate(25);

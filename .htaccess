@@ -30,6 +30,9 @@ RewriteRule ^(.*/)?index\.html$ /$1 [R=301,L,NE]
 RewriteCond %{REQUEST_URI} !^/\.well-known/
 RewriteRule (^|/)\. - [R=404,L]
 
+# Never allow direct download/execution of local AI config files
+RewriteRule (^|/)ai-config\.(local|sample)\.php$ - [R=404,L]
+
 # A directory with no index.html (e.g. /assets/) is not a page. Answer 404
 # instead of letting the server return a listing or a 403.
 RewriteCond %{REQUEST_FILENAME} -d

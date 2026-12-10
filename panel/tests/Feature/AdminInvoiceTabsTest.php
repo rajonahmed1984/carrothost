@@ -99,4 +99,23 @@ class AdminInvoiceTabsTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $invoice->id);
     }
+
+    public function test_unpaid_excludes_overdue_and_overdue_shows_only_past_due_invoices(): void
+    {
+        $billing = app(BillingService::class);
+        $upcoming = $billing->createInvoice($this->client, [['description' => 'Upcoming', 'amount' => '1000.00', 'kind' => 'other']], today()->addDays(3));
+        $dueToday = $billing->createInvoice($this->client, [['description' => 'Due Today', 'amount' => '1200.00', 'kind' => 'other']], today());
+        $overdue = $billing->createInvoice($this->client, [['description' => 'Overdue', 'amount' => '1500.00', 'kind' => 'other']], today()->subDays(2));
+
+        $unpaidIds = collect($this->getJson('/api/invoices?status=unpaid')->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertEqualsCanonicalizing([$upcoming->id, $dueToday->id], $unpaidIds);
+
+        $overdueIds = collect($this->getJson('/api/invoices?status=overdue')->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertSame([$overdue->id], $overdueIds);
+
+        $this->getJson('/api/badges')
+            ->assertOk()
+            ->assertJsonPath('unpaid_invoices', 2)
+            ->assertJsonPath('overdue_invoices', 1);
+    }
 }

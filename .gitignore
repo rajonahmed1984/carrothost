@@ -31,9 +31,10 @@ dist-ssr
 *.sln
 *.sw?
 
-# Environment Variables
+# Environment Variables & Secrets
 .env
 .env.*
+public/ai-config.local.php
 !panel/.env.example
 
 # Build Outputs

@@ -151,8 +151,8 @@ export const chatResponseFn = createServerFn({ method: "POST" })
   .validator((data: { messages: Array<{ role: "user" | "assistant"; content: string }> }) => data)
   .handler(async ({ data }) => {
     try {
-      const geminiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY;
-      const openaiKey = process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY;
+      const geminiKey = process.env.GEMINI_API_KEY;
+      const openaiKey = process.env.OPENAI_API_KEY;
 
       // 1. Prioritize Gemini API
       if (geminiKey) {
@@ -162,11 +162,12 @@ export const chatResponseFn = createServerFn({ method: "POST" })
         }));
 
         const apiResponse = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`,
+          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
           {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
+              "x-goog-api-key": geminiKey,
             },
             body: JSON.stringify({
               systemInstruction: {

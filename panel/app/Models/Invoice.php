@@ -57,6 +57,17 @@ class Invoice extends Model
         return ['total' => 'decimal:2', 'due_date' => 'date:Y-m-d', 'paid_at' => 'datetime'];
     }
 
+    public function scopeUnpaidNotOverdue($query)
+    {
+        return $query->where('status', 'unpaid')
+            ->where(fn ($w) => $w->whereNull('due_date')->orWhereDate('due_date', '>=', today()));
+    }
+
+    public function scopeOverdue($query)
+    {
+        return $query->where('status', 'unpaid')->whereDate('due_date', '<', today());
+    }
+
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);

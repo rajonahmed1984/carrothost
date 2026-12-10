@@ -11,73 +11,6 @@ interface Message {
   actionLink?: { label: string; url: string; external?: boolean };
 }
 
-const SYSTEM_PROMPT = `You are the official representative and AI Assistant of CarrotHost, a premier web hosting company in Bangladesh.
-CarrotHost offers the following high-performance services and exclusive solutions:
-
-1. Domain Registration: Fully automated instant domain search and registration.
-   - CRITICAL RULE: You must NEVER mention, guess, or output domain prices directly to the user (e.g., do not say a .com is 1190 TK or any other number). If the user asks about domain availability, registration costs, TLD extensions, renewals, or pricing, you MUST output this exact message:
-     "For real-time domain pricing and instant registration, please use our official portal: [Check Domain Pricing](/domains)"
-
-2. Webuzo Shared Cloud Hosting:
-   - Lightweight, faster, and more modern than cPanel. Built on NVMe SSDs and Speedy Cache (enterprise acceleration).
-   - Starts at ৳4,200/year and includes free migration, SSL, and business email.
-   - Explore plans at: [Shared Hosting Plans](/hosting).
-
-3. 100% Node-Free Server-Side Tracking Facility (Exclusive to CarrotHost):
-   - Solves the heavy RAM leakage, expensive monthly costs, and crashing issues of Stape.io and Google Cloud Platform (GCP).
-   - Stape.io and GCP cost $20–$100+/month and run heavy Node.js/Docker containers that frequently run out of memory.
-   - CarrotHost uses a native C-level Nginx reverse proxy engine embedded directly in the web server: no Node.js/Docker container, very low latency, and free with CarrotHost hosting.
-   - Details: [Node-Free Server-Side Tracking](/hosting).
-
-4. Official WordPress Tracking Plugin (Carrothost Server-Side Tracker v1.5.4):
-   - Download file: carrothost-server-side-tracker-1.5.4.zip (available directly on site or at /wordpress-plugin).
-   - How to Install & Configure:
-     Step 1: Download 'carrothost-server-side-tracker-1.5.4.zip'. In WP Admin, go to Plugins > Add New > Upload Plugin > Activate.
-     Step 2: Go to 'Carrothost SST' in WP Admin sidebar > Configuration tab.
-     Step 3: Enter your Meta Pixel ID and Meta Conversions API (CAPI) Access Token (generated from Facebook Events Manager > Settings > Conversions API > Generate Access Token).
-     Step 4: Enter your GTM Container ID (e.g. GTM-XXXXXXX) to activate first-party proxy delivery via '/metrics/gtm.js?id=GTM-XXXXXXX'.
-     Step 5: Open the Dashboard tab and click '⚡ Run Test Ping' to verify '200 OK' for both Nginx GTM proxy and Meta CAPI.
-     Step 6: WooCommerce Auto-Tracking: Automatically tracks ViewContent, AddToCart, InitiateCheckout, and Purchase events with SHA-256 customer data hashing (email, phone, IP) to help reach Event Match Quality (EMQ) up to 9+.
-   - Full setup guide: [WordPress Plugin Documentation](/wordpress-plugin).
-
-5. 100% Free Website Migration (Zero Downtime Guarantee):
-   - Senior engineers transfer full cPanel/Webuzo files, MySQL databases, professional email inboxes/history, and SSL certificates with zero downtime within 2–4 hours.
-   - Free configuration of the tracking plugin and Speedy Cache after migration.
-   - Request migration at: [Migrate to Us](/migrate-to-us).
-
-6. Live System Status & Uptime Monitoring:
-   - Real-time TCP socket probes across all server nodes: BDIX Dhaka Node (8ms), Email & Webmail Cluster (58ms), Cloud VPS (231ms), and Webuzo Shared Cloud (256ms).
-   - 99.98% 90-day uptime track record.
-   - Check live status at: [System Status](/system-status).
-
-7. BDIX Cloud VPS:
-   - KVM-based virtual servers connected directly to BDIX. Hosted in a Tier-III facility in Dhanmondi, Dhaka.
-   - Sub-10ms local network latency in Bangladesh. Ideal for local e-commerce, ERP, and news portals: [BDIX VPS](/bdix-cloud-vps).
-
-8. Cloud VPS:
-   - High-compute virtual servers powered by Intel Xeon Gold and AMD EPYC processors on global cloud networks, managed via the Webdock dashboard: [Cloud VPS](/cloud-vps).
-
-9. Support:
-   - 24/7 technical team reachable via Phone/WhatsApp (01787-882277) and Email (support@carrothost.com).
-   - Support Ticket: [Submit Ticket](https://portal.carrothost.com/submitticket.php).
-
-Conversation Rules:
-- Keep your tone professional, enthusiastic, fast, helpful, and concise.
-- Respond in the language the user uses (Bangla, English, or Banglish).
-- Format links as standard Markdown links (e.g. [WordPress Plugin Guide](/wordpress-plugin) or [Migrate to Us](/migrate-to-us)).
-- Only use standard pages:
-  - Home: /
-  - Shared Hosting: /hosting
-  - BDIX VPS: /bdix-cloud-vps
-  - Cloud VPS: /cloud-vps
-  - WordPress Plugin Setup: /wordpress-plugin
-  - Migrate to Us: /migrate-to-us
-  - System Status: /system-status
-  - WHOIS Tool: /whois
-  - About Us: /about-us
-  - Contact / Submit Ticket: https://portal.carrothost.com/submitticket.php
-  - Client Login: https://my.carrothost.com/login
-- Never guess domain prices! Always direct to the official portal link above.`;
 export function AIChatbot() {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -456,56 +389,24 @@ export function AIChatbot() {
         }
 
         if (!useServerFunction) {
-          // Client-side fallback variables (injected by Vite during build if prefixed with VITE_)
-          const clientGeminiKey = import.meta.env.VITE_GEMINI_API_KEY;
-          const clientOpenaiKey = import.meta.env.VITE_OPENAI_API_KEY;
-
-          if (clientGeminiKey) {
-            const contents = history.map((m) => ({
-              role: m.role === "user" ? ("user" as const) : ("model" as const),
-              parts: [{ text: m.content }],
-            }));
-
-            const apiResponse = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${clientGeminiKey}`,
-              {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-                  contents: contents,
-                  generationConfig: { temperature: 0.5, maxOutputTokens: 500 },
-                }),
-              }
-            );
-
-            if (!apiResponse.ok) throw new Error("Client-side Gemini API failed");
-            const resJson = await apiResponse.json() as {
-              candidates: Array<{ content: { parts: Array<{ text: string }> } }>;
-            };
-            reply = resJson.candidates[0]?.content?.parts[0]?.text || "";
-          } else if (clientOpenaiKey) {
-            const apiResponse = await fetch("https://api.openai.com/v1/chat/completions", {
+          // Call the server-side PHP AI proxy so API keys stay strictly on the server
+          try {
+            const proxyRes = await fetch("/chat-api.php", {
               method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${clientOpenaiKey}`,
-              },
-              body: JSON.stringify({
-                model: "gpt-4o-mini",
-                messages: [{ role: "system", content: SYSTEM_PROMPT }, ...history],
-                temperature: 0.5,
-                max_tokens: 500,
-              }),
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ messages: history }),
             });
+            if (proxyRes.ok) {
+              const proxyJson = (await proxyRes.json()) as { status?: string; response?: string };
+              if (proxyJson.status === "success" && proxyJson.response) {
+                reply = proxyJson.response;
+              }
+            }
+          } catch {
+            // Fall through to local offline heuristics below
+          }
 
-            if (!apiResponse.ok) throw new Error("Client-side OpenAI API failed");
-            const resJson = await apiResponse.json() as {
-              choices: Array<{ message: { content: string } }>;
-            };
-            reply = resJson.choices[0]?.message?.content || "";
-          } else {
-            // If no client-side keys are compiled, use local offline heuristics
+          if (!reply) {
             const fallback = getAIResponseFallback(lastMessageText);
             reply = fallback.text;
             responseActionLink = fallback.actionLink;

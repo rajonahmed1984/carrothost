@@ -60,8 +60,8 @@ class ChatController extends Controller
             'awaiting_tickets' => Ticket::whereIn('status', Ticket::AWAITING_REPLY)->count(),
             'unread_chat' => $chat->unreadForStaff(),
             // Same filters as the Unpaid and Overdue Invoices lists.
-            'unpaid_invoices' => Invoice::where('status', 'unpaid')->count(),
-            'overdue_invoices' => Invoice::where('status', 'unpaid')->whereDate('due_date', '<', today())->count(),
+            'unpaid_invoices' => Invoice::unpaidNotOverdue()->count(),
+            'overdue_invoices' => Invoice::overdue()->count(),
         ];
     }
 }
