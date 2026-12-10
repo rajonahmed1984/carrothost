@@ -367,6 +367,11 @@ class ClientController extends Controller
         }
         unset($data['currency']);
 
+        // If the client's email changed, require a fresh OTP sign-in before marking it verified.
+        if (isset($data['email']) && strcasecmp((string) $data['email'], (string) $client->email) !== 0) {
+            $data['email_verified_at'] = null;
+        }
+
         $client->update($data);
         ActivityLog::record('client.updated', $client);
 

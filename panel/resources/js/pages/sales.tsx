@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpDown, Check, ChevronDown, ChevronLeft, ChevronRight, Mail, MinusCircle, Plus, Trash2 } from 'lucide-react';
+import { ArrowUpDown, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Mail, MinusCircle, Plus, Trash2 } from 'lucide-react';
 import { lazy, Suspense, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, money, type Page } from '../api';
@@ -8,7 +8,25 @@ import { alertDialog, confirmDialog } from '../dialog';
 
 const RichEditor = lazy(() => import('../editor'));
 
-export type Client = { id: number; name: string; company: string | null; email: string; phone: string | null; address: string | null; city: string | null; state?: string | null; postcode?: string | null; country?: string | null; status: string; currency?: string; services_count: number; active_services_count?: number; domains_count: number; active_domains_count?: number; created_at: string };
+export type Client = { id: number; name: string; company: string | null; email: string; email_verified_at?: string | null; phone: string | null; address: string | null; city: string | null; state?: string | null; postcode?: string | null; country?: string | null; status: string; currency?: string; services_count: number; active_services_count?: number; domains_count: number; active_domains_count?: number; created_at: string };
+
+/** Displays a client or user email address with a green Verified badge when OTP-verified. */
+export function VerifiedEmail({ email, verifiedAt }: { email: string; verifiedAt?: string | null }) {
+    return (
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+            <span>{email}</span>
+            {verifiedAt && (
+                <span
+                    title={`Verified via OTP on ${new Date(verifiedAt).toLocaleString()}`}
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200"
+                >
+                    <CheckCircle2 size={12} className="shrink-0" />
+                    Verified
+                </span>
+            )}
+        </span>
+    );
+}
 
 export function ClientForm({ client, onClose }: { client: Client | null; onClose: () => void }) {
     const qc = useQueryClient();
@@ -138,7 +156,7 @@ export function ClientsPage() {
                     { header: 'ID', cell: (c) => <Link className="table-action-link font-semibold tabular-nums" to={`/admin/clients/${c.id}`}>{c.id}</Link> },
                     { header: 'Name', cell: (c) => <Link className="table-action-link font-semibold" to={`/admin/clients/${c.id}`}>{c.name}</Link> },
                     { header: 'Company Name', cell: (c) => c.company ?? '-' },
-                    { header: 'Email Address', cell: (c) => c.email },
+                    { header: 'Email Address', cell: (c) => <VerifiedEmail email={c.email} verifiedAt={c.email_verified_at} /> },
                     { header: 'Services', cell: (c) => <span title="Active (total)">{c.active_services_count ?? 0} ({c.services_count})</span>, align: 'right' },
                     { header: 'Domains', cell: (c) => <span title="Active (total)">{c.active_domains_count ?? 0} ({c.domains_count})</span>, align: 'right' },
                     { header: 'Created', cell: (c) => new Date(c.created_at).toLocaleDateString('en-GB') },

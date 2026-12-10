@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, basePath, errorMessage, money } from '../api';
 import { Button, Card, Dropdown, ErrorNote, Field, FilterTabs, Input, Modal, PagedTable, QueryState, Select, Status } from '../ui';
-import { ClientForm, type Client } from './sales';
+import { ClientForm, VerifiedEmail, type Client } from './sales';
 import { DomainsTab, EmailsTab, InvoicesTab, Notice, RecordsTable, ServicesTab, SmsTab, TicketsTab, TransactionsTab } from './client-tabs';
 import { alertDialog, ask } from '../dialog';
 
@@ -254,7 +254,7 @@ function Summary({ c, onEdit, onInvoice, onTab }: { c: Detail; onEdit: () => voi
         <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
             <div className="min-w-0 space-y-4">
                 <Panel title="Client Information" footer={<Action icon={<UserPen size={14} />} onClick={onEdit}>Edit Client</Action>}>
-                    <Rows rows={[['Name', c.name], ['Company', c.company], ['Email', c.email], ['Phone', c.phone], ['Address', c.address], ['City', c.city], ['State', c.state], ['Postcode', c.postcode], ['Country', c.country]]} />
+                    <Rows rows={[['Name', c.name], ['Company', c.company], ['Email', <VerifiedEmail key="email" email={c.email} verifiedAt={c.email_verified_at} />], ['Phone', c.phone], ['Address', c.address], ['City', c.city], ['State', c.state], ['Postcode', c.postcode], ['Country', c.country]]} />
                 </Panel>
                 <Panel title="Other Information">
                     <Rows rows={[
@@ -767,7 +767,7 @@ function UsersTab({
                                     {u.status !== 'active' && <Status value={u.status} />}
                                     {!u.has_password && <span title="This user cannot sign in until they set a password. Send them a password reset email." className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">No password yet</span>}
                                 </div>
-                                <div className="mt-0.5 text-xs font-normal text-slate-500">{u.email}</div>
+                                <div className="mt-0.5 text-xs font-normal text-slate-500"><VerifiedEmail email={u.email} verifiedAt={u.email_verified_at} /></div>
                                 {u.phone && <div className="text-xs font-normal text-slate-500">{u.phone}</div>}
                             </div>
                         ),

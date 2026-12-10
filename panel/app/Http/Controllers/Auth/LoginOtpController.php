@@ -53,6 +53,24 @@ class LoginOtpController extends Controller
         }
 
         RateLimiter::clear($throttleKey);
+
+        // Completing login OTP proves ownership of the client's email address.
+        if ($account instanceof \App\Models\Client) {
+            if ($user) {
+                if ($user->email_verified_at === null) {
+                    $user->forceFill(['email_verified_at' => now()])->save();
+                }
+                if (($user->is_owner || strcasecmp($user->email, $account->email) === 0) && $account->email_verified_at === null) {
+                    $account->forceFill(['email_verified_at' => now()])->save();
+                }
+            } else {
+                if ($account->email_verified_at === null) {
+                    $account->forceFill(['email_verified_at' => now()])->save();
+                }
+                $account->ownerUser()->whereNull('email_verified_at')->update(['email_verified_at' => now()]);
+            }
+        }
+
         $this->login->complete($request, $pending['portal'], $account, (bool) ($pending['remember'] ?? false), $user);
 
         return ['portal' => $pending['portal']];

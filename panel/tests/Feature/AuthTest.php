@@ -729,4 +729,42 @@ class AuthTest extends TestCase
             $this->get($page)->assertOk()->assertSee('favicon.ico');
         }
     }
+
+    public function test_client_otp_login_marks_email_verified_for_admin_clients_list(): void
+    {
+        $client = $this->client();
+        $admin = $this->admin();
+
+        $this->assertNull($client->email_verified_at);
+
+        $this->actingAs($admin, 'web')
+            ->getJson('/api/clients')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $client->id)
+            ->assertJsonPath('data.0.email_verified_at', null);
+
+        $this->postJson('/api/client/login', ['email' => $client->email, 'password' => self::PASSWORD])
+            ->assertOk()->assertJson(['requires_otp' => true]);
+        $this->assertNull($client->refresh()->email_verified_at);
+
+        $this->postJson('/api/login/otp', ['otp' => $this->lastCode()])->assertOk();
+        $this->assertNotNull($client->refresh()->email_verified_at);
+
+        $this->actingAs($admin, 'web')
+            ->getJson('/api/clients')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $client->id);
+        $this->assertNotNull($this->actingAs($admin, 'web')->getJson('/api/clients')->json('data.0.email_verified_at'));
+
+        // Changing the client's email clears verification until verified via OTP again.
+        $this->actingAs($admin, 'web')
+            ->putJson("/api/clients/{$client->id}", [
+                'name' => $client->name,
+                'email' => 'changed@example.com',
+                'status' => 'active',
+            ])
+            ->assertOk();
+
+        $this->assertNull($client->refresh()->email_verified_at);
+    }
 }

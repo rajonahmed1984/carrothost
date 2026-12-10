@@ -25,6 +25,7 @@ class Client extends Authenticatable
     {
         return [
             'password' => 'hashed',
+            'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'otp_enabled' => 'boolean',
             'login_otp_expires_at' => 'datetime',

@@ -87,6 +87,7 @@ class RegistrationController extends Controller
         $this->registration->forget($request);
 
         $client = Client::create($pending['data'])->refresh();
+        $client->forceFill(['email_verified_at' => now()])->save();
         $login->complete($request, Portal::CLIENT, $client);
         ActivityLog::record('client.registered', $client);
 
