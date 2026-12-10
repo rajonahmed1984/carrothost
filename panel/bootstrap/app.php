@@ -20,8 +20,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias(['admin' => EnsureAdmin::class, 'client.active' => EnsureActiveClient::class, 'client.can' => EnsureClientPermission::class, 'admin.idle' => AdminIdleTimeout::class, 'staff' => StaffAccess::class]);
         $middleware->append(SecurityHeaders::class);
         $middleware->redirectGuestsTo('/login');
-        // Gateways post here from their own servers and carry no CSRF token.
-        $middleware->validateCsrfTokens(except: ['pay/*']);
+        // Gateways post here from their own servers and carry no CSRF token; mobile endpoints authenticate via device token.
+        $middleware->validateCsrfTokens(except: ['pay/*', 'api/mobile/session', 'api/mobile/device-token', 'api/mobile/notifications']);
         // A password or token is kept exactly as typed; spaces can be part of it.
         $middleware->trimStrings(except: ['credentials', 'api_key']);
     })

@@ -30,6 +30,9 @@ Route::prefix('api')->group(function () {
     Route::get('auth/sandbox/google', [Auth\GoogleLoginController::class, 'sandbox']);
     Route::post('auth/sandbox/google', [Auth\GoogleLoginController::class, 'sandboxLogin'])->middleware('throttle:20,1');
     Route::post('login', [Admin\AuthController::class, 'login'])->middleware('throttle:login');
+    Route::post('mobile/session', [Admin\MobileAuthController::class, 'resumeSession'])->middleware('throttle:20,1');
+    Route::delete('mobile/device-token', [Admin\MobileAuthController::class, 'revokeDeviceToken'])->middleware('throttle:20,1');
+    Route::get('mobile/notifications', [Admin\MobileAuthController::class, 'notifications'])->middleware('throttle:60,1');
 
     Route::prefix('login/otp')->controller(Auth\LoginOtpController::class)->group(function () {
         Route::get('/', 'show');
@@ -171,6 +174,7 @@ Route::prefix('api')->group(function () {
     Route::middleware(['auth:web', 'admin', 'admin.idle', 'staff'])->group(function () {
         Route::post('logout', [Admin\AuthController::class, 'logout']);
         Route::get('me', [Admin\AuthController::class, 'me']);
+        Route::post('mobile/device-token', [Admin\MobileAuthController::class, 'issueDeviceToken'])->middleware('throttle:10,1');
         Route::post('password', [Auth\PasswordController::class, 'change'])->defaults('portal', Portal::ADMIN)->middleware('throttle:5,1');
         Route::post('clients/{client}/impersonate', [Auth\ImpersonationController::class, 'start']);
         Route::get('dashboard', Admin\DashboardController::class);

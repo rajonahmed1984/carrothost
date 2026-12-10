@@ -23,3 +23,9 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+/android-admin/.gradle/
+/android-admin/app/build/
+/android-admin/build/
+/android-admin/local.properties
+/android-admin/.idea/
+/android-admin/keystore/*.jks

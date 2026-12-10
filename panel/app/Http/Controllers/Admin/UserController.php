@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use App\Models\AdminDeviceToken;
 use App\Models\User;
 use App\Support\Auth\Portal;
 use Illuminate\Http\Request;
@@ -76,6 +77,7 @@ class UserController extends Controller
         $user->forceFill($data)->save();
         if (! $user->is_active || $previousRole !== $user->role || isset($data['password'])) {
             DB::table('sessions')->where('user_id', $user->id)->delete();
+            AdminDeviceToken::where('user_id', $user->id)->delete();
         }
         ActivityLog::record('staff.updated', $user, array_filter([
             'role' => $user->role,
@@ -105,6 +107,7 @@ class UserController extends Controller
 
         ActivityLog::record('staff.deleted', $user, ['email' => $user->email, 'role' => $user->role, 'by' => $request->user()->email]);
         DB::table('sessions')->where('user_id', $user->id)->delete();
+        AdminDeviceToken::where('user_id', $user->id)->delete();
         $user->delete();
 
         return response()->noContent();

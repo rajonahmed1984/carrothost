@@ -17,6 +17,7 @@ class StaffAccess
     /** Paths under api/ that support may call with any method. */
     private const ANY = [
         '#^(logout|me|password|badges|meta)$#',
+        '#^mobile/(device-token|notifications)$#',
         '#^tickets(/.*)?$#',
         '#^chats(/.*)?$#',
     ];

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use App\Models\AdminDeviceToken;
 use App\Services\Auth\LoginService;
 use App\Services\Auth\SubUsers;
 use App\Services\RecaptchaService;
@@ -110,6 +111,7 @@ class PasswordController extends Controller
         $sessionId = $request->session()->getId();
         if ($portal === Portal::ADMIN) {
             DB::table('sessions')->where('user_id', $account->getAuthIdentifier())->where('id', '!=', $sessionId)->delete();
+            AdminDeviceToken::where('user_id', $account->getAuthIdentifier())->delete();
         } elseif (method_exists($account, 'sessions')) {
             $account->sessions()->where('session_id', '!=', $sessionId)->delete();
         }
