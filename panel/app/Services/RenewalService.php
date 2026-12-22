@@ -3,12 +3,20 @@
 namespace App\Services;
 
 use App\Jobs\ProvisionService;
+use App\Models\ActivityLog;
 use App\Models\Domain;
+use App\Models\Invoice;
+use App\Models\InvoiceItem;
 use App\Models\Service;
 use App\Support\BillingPeriod;
+use Carbon\CarbonInterface;
+use Throwable;
 
 class RenewalService
 {
+    /** Domains whose renewal invoice is raised ahead of expiry. */
+    public const DOMAIN_STATUSES = ['active', 'grace'];
+
     public function __construct(private BillingService $billing) {}
 
     /** Raises each renewal invoice once per due date, so cron can run as often as it likes. */
@@ -41,29 +49,122 @@ class RenewalService
             $count++;
         }
 
+        // Domains are billed further ahead than services: 30 days before expiry by default.
+        $domainCutoff = today()->addDays(max(0, (int) config('billing.domain_renewal_notice_days')))->toDateString();
         $domains = Domain::with('client')
-            ->where('status', 'active')
+            ->whereIn('status', self::DOMAIN_STATUSES)
             ->where('auto_renew', true)
-            ->whereDate('expires_at', '<=', $cutoff)
+            ->whereNotNull('expires_at')
+            ->whereDate('expires_at', '<=', $domainCutoff)
             ->get();
 
         foreach ($domains as $domain) {
-            if ($domain->renewal_invoiced_for?->equalTo($domain->expires_at)) {
-                continue;
+            // One domain that fails (no client, a bad price) must not stop the others.
+            try {
+                if ($this->ensureDomainInvoice($domain)['created']) {
+                    $count++;
+                }
+            } catch (Throwable $e) {
+                ActivityLog::record('domain.renewal_invoice_failed', $domain, ['error' => mb_strimwidth($e->getMessage(), 0, 300, '...')]);
+                report($e);
             }
-
-            $this->billing->createInvoice($domain->client, [BillingPeriod::line([
-                'description' => "Domain renewal: {$domain->name} ({$domain->years} yr)",
-                'amount' => $domain->recurring_amount,
-                'kind' => 'renewal',
-                'domain_id' => $domain->id,
-            ], BillingPeriod::forYears($domain->years, $domain->expires_at))], $domain->expires_at);
-
-            $domain->update(['renewal_invoiced_for' => $domain->expires_at]);
-            $count++;
         }
 
         return $count;
+    }
+
+    /**
+     * The renewal invoice for the term starting at the domain's expiry: the one already raised, or a
+     * new one. A term marked invoiced stays so even when an admin cancels its invoice.
+     *
+     * @return array{invoice: ?Invoice, created: bool}
+     */
+    public function ensureDomainInvoice(Domain $domain): array
+    {
+        if (! $domain->expires_at) {
+            return ['invoice' => null, 'created' => false];
+        }
+
+        $start = $domain->expires_at->toDateString();
+        if ($domain->renewal_invoiced_for?->equalTo($domain->expires_at)) {
+            return ['invoice' => $this->openRenewal($domain), 'created' => false];
+        }
+
+        // Raised another way (an admin's invoice, an older unpaid one): take it as this term's.
+        $existing = InvoiceItem::where('domain_id', $domain->id)->where('kind', 'renewal')
+            ->whereHas('invoice', fn ($q) => $q->where('status', '!=', 'cancelled'))
+            ->where(fn ($q) => $q->whereDate('period_start', $start)->orWhereHas('invoice', fn ($i) => $i->where('status', 'unpaid')))
+            ->with('invoice')->latest('id')->first();
+        if ($existing) {
+            $domain->forceFill(['renewal_invoiced_for' => $start])->save();
+
+            return ['invoice' => $existing->invoice->status === 'unpaid' ? $existing->invoice : null, 'created' => false];
+        }
+
+        if (bccomp((string) $domain->recurring_amount, '0', 2) <= 0) {
+            return ['invoice' => null, 'created' => false]; // a free domain has nothing to bill
+        }
+
+        $invoice = $this->billing->createInvoice($domain->client, [BillingPeriod::line([
+            'description' => "Domain renewal: {$domain->name} ({$domain->years} yr)",
+            'amount' => $domain->recurring_amount,
+            'kind' => 'renewal',
+            'domain_id' => $domain->id,
+        ], BillingPeriod::forYears($domain->years, $domain->expires_at))], $domain->expires_at->isPast() ? today() : $domain->expires_at);
+
+        $domain->forceFill(['renewal_invoiced_for' => $start])->save();
+
+        return ['invoice' => $invoice, 'created' => true];
+    }
+
+    /**
+     * After an admin renews at the registrar: bill the client unless an invoice already covers that
+     * term. The expiry has moved already, so the new invoice only records the money; an open one for
+     * the term is switched to record only too, so paying it does not add the years a second time.
+     *
+     * @return string what happened, for the admin
+     */
+    public function billRegistrarRenewal(Domain $domain, int $years, CarbonInterface $from): string
+    {
+        $lines = InvoiceItem::where('domain_id', $domain->id)->where('kind', 'renewal')
+            ->whereHas('invoice', fn ($q) => $q->where('status', '!=', 'cancelled'))
+            // A line for this term ends well after the old expiry; one for the term before ends the day before it.
+            ->where(fn ($q) => $q->whereDate('period_end', '>', $from->copy()->addDays(7)->toDateString())
+                ->orWhere(fn ($w) => $w->whereNull('period_end')->whereHas('invoice', fn ($i) => $i->where('status', 'unpaid'))))
+            ->with('invoice')->latest('id')->get();
+
+        if ($lines->isNotEmpty()) {
+            $open = $lines->filter(fn (InvoiceItem $l) => $l->invoice->status === 'unpaid');
+            $open->each(fn (InvoiceItem $l) => $l->forceFill(['record_only' => true])->save());
+            $number = $lines->first()->invoice->number;
+
+            return $open->isNotEmpty()
+                ? "Invoice #{$open->first()->invoice->number} stays open for the client; paying it now only records the payment."
+                : "Already billed on invoice #{$number}.";
+        }
+
+        $amount = $domain->renewalPrice($years);
+        if (bccomp($amount, '0', 2) <= 0) {
+            return 'No invoice raised: the domain has no renewal price.';
+        }
+
+        $invoice = $this->billing->createInvoice($domain->client, [BillingPeriod::line([
+            'description' => "Domain renewal: {$domain->name} ({$years} yr)",
+            'amount' => $amount,
+            'kind' => 'renewal',
+            'domain_id' => $domain->id,
+            'record_only' => true,
+        ], BillingPeriod::forYears($years, $from))], today()->addDays(max(0, (int) config('billing.invoice_due_days'))));
+        ActivityLog::record('domain.renewal_invoiced', $domain, ['invoice_id' => $invoice->id, 'years' => $years, 'source' => 'registrar_renew']);
+
+        return "Invoice #{$invoice->number} ({$invoice->currency} {$invoice->total}) raised for the client.";
+    }
+
+    private function openRenewal(Domain $domain): ?Invoice
+    {
+        return Invoice::where('client_id', $domain->client_id)->where('status', 'unpaid')
+            ->whereHas('items', fn ($q) => $q->where('domain_id', $domain->id)->where('kind', 'renewal'))
+            ->latest('id')->first();
     }
 
     public function suspendOverdue(): int

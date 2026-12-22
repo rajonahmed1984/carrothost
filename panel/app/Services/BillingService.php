@@ -9,6 +9,7 @@ use App\Models\ActivityLog;
 use App\Models\Client;
 use App\Models\Domain;
 use App\Models\Invoice;
+use App\Models\InvoiceItem;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Product;
@@ -320,7 +321,7 @@ class BillingService
 
             if ($item->domain) {
                 $item->domain->update($paidWith);
-                $item->kind === 'renewal' ? $this->renewDomain($item->domain) : $this->activateDomain($item->domain);
+                $item->kind === 'renewal' ? $this->renewDomain($item->domain, $item) : $this->activateDomain($item->domain);
             }
         }
 
@@ -394,9 +395,11 @@ class BillingService
         $domain->update(['provision_status' => 'manual_required']);
     }
 
-    private function renewDomain(Domain $domain): void
+    private function renewDomain(Domain $domain, InvoiceItem $item): void
     {
-        $expires = $domain->expires_at->copy()->addYearsNoOverflow($domain->years)->toDateString();
+        // The term the line paid for: the customer can pick a longer one than the domain's usual term.
+        $years = BillingPeriod::wholeYears($item->period_start, $item->period_end) ?? max(1, (int) $domain->years);
+        $expires = $domain->expires_at->copy()->addYearsNoOverflow($years)->toDateString();
         $domain->update([
             'expires_at' => $expires,
             'next_due_date' => $expires,

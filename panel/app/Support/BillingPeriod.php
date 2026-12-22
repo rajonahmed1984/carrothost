@@ -33,6 +33,22 @@ class BillingPeriod
         return [$start, Carbon::parse($end)->startOfDay()->subDay()];
     }
 
+    /** The whole years a period from forYears() spans, or null when it is not a whole number of years. */
+    public static function wholeYears(?CarbonInterface $start, ?CarbonInterface $end): ?int
+    {
+        if (! $start || ! $end) {
+            return null;
+        }
+
+        for ($years = 1; $years <= 10; $years++) {
+            if (self::forYears($years, $start)[1]->isSameDay($end)) {
+                return $years;
+            }
+        }
+
+        return null;
+    }
+
     public static function label(CarbonInterface $start, CarbonInterface $end): string
     {
         return $start->format('d/m/Y').' - '.$end->format('d/m/Y');

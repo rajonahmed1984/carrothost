@@ -7,13 +7,17 @@ use App\Models\ActivityLog;
 use App\Models\Domain;
 use App\Models\Registrar;
 use App\Services\BillingService;
+use App\Services\DashboardService;
 use App\Services\DomainRegistrar;
+use App\Services\RenewalService;
+use App\Support\DomainContact;
 use App\Support\PaymentMethods;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
-use App\Support\DomainContact;
+use Throwable;
 
 class DomainController extends Controller
 {
@@ -24,7 +28,7 @@ class DomainController extends Controller
         return Domain::with('client:id,name,email')
             // "needs_action" is the dashboard's Pending Module Actions: failed or waiting for an admin.
             ->when($request->query('status'), fn ($q, $status) => $status === 'needs_action'
-                ? $q->whereIn('provision_status', \App\Services\DashboardService::DOMAIN_ACTIONS)
+                ? $q->whereIn('provision_status', DashboardService::DOMAIN_ACTIONS)
                 : $q->where('status', $status))
             ->when($request->query('q'), function ($q, $search) {
                 $q->where(function ($w) use ($search) {
@@ -81,7 +85,7 @@ class DomainController extends Controller
         $message = match ($command) {
             'register' => $this->atRegistrar(fn () => $registrar->register($domain, DomainContact::validate($request), $request->validate(['years' => 'required|integer|min:1|max:10'])['years']))['message'],
             'transfer' => $this->atRegistrar(fn () => $registrar->transfer($domain, DomainContact::validate($request), $request->validate(['auth_code' => 'required|string|max:255'])['auth_code']))['message'],
-            'renew' => $this->atRegistrar(fn () => $registrar->renew($domain, $request->validate(['years' => 'required|integer|min:1|max:10'])['years']))['message'],
+            'renew' => $this->renewAtRegistrar($request, $domain, $registrar),
             'contacts' => $this->atRegistrar(fn () => $registrar->setContacts($domain, DomainContact::validate($request))) ?? 'Contact details updated at the registrar. Some TLDs email the registrant to approve an owner change.',
             'delete' => $this->atRegistrar(fn () => $registrar->requestDelete($domain)) ?? 'Delete requested at the registrar.',
             'release' => $this->atRegistrar(fn () => $registrar->releaseUk($domain, $request->validate(['tag' => 'required|string|max:32|alpha_dash'])['tag'])) ?? 'Released to the new tag.',
@@ -91,6 +95,23 @@ class DomainController extends Controller
         };
 
         return ['message' => $message, 'domain' => $this->detail($domain->refresh())];
+    }
+
+    /** Renews at the registrar, then bills the client for it unless an invoice already covers the term. */
+    private function renewAtRegistrar(Request $request, Domain $domain, DomainRegistrar $registrar): string
+    {
+        $years = (int) $request->validate(['years' => 'required|integer|min:1|max:10'])['years'];
+        $result = $this->atRegistrar(fn () => $registrar->renew($domain, $years));
+
+        // The renewal is done and paid for at the registrar; a billing problem must not hide that.
+        try {
+            $billed = app(RenewalService::class)->billRegistrarRenewal($domain->refresh()->load('client'), $years, Carbon::parse($result['previous_expiry']));
+        } catch (Throwable $e) {
+            report($e);
+            $billed = 'No invoice was raised ('.$e->getMessage().'). Create one from the client profile.';
+        }
+
+        return $result['message'].' '.$billed;
     }
 
     public function update(Request $request, Domain $domain, BillingService $billing, DomainRegistrar $registrar)
@@ -132,7 +153,7 @@ class DomainController extends Controller
 
             try {
                 $tld = $billing->tldFor($name);
-            } catch (\Throwable) {
+            } catch (Throwable) {
                 throw ValidationException::withMessages(['recurring_amount' => "No TLD price is set up for {$name}, so the amount cannot be recalculated."]);
             }
             $changes['recurring_amount'] = bcmul($tld->priceIn('renew', $domain->client->currencyCode()), (string) ($changes['years'] ?? $domain->years), 2);

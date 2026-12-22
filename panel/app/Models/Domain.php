@@ -48,6 +48,15 @@ class Domain extends Model
         return array_values(array_filter(config('billing.domains.nameservers', [])));
     }
 
+    /** The price to renew for this many years: the renewal price for the usual term, else that price per year. */
+    public function renewalPrice(int $years): string
+    {
+        $own = max(1, (int) $this->years);
+        $amount = (string) $this->recurring_amount;
+
+        return $years === $own ? bcadd($amount, '0', 2) : bcmul(bcdiv($amount, (string) $own, 2), (string) $years, 2);
+    }
+
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);

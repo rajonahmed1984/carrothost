@@ -542,12 +542,14 @@ function useFitHeight<T extends HTMLElement>() {
     return { ref, style: height ? { height } : undefined };
 }
 
-function ChatWindow({ url, attachment, staffSide, title, onActivity }: {
+function ChatWindow({ url, attachment, staffSide, title, onActivity, fill = false }: {
     url: string;
     attachment: (id: number) => string;
     staffSide: boolean;
     title: (page: ChatPage | null) => ReactNode;
     onActivity?: () => void;
+    /** Fill the parent (the admin chat layout measures the height) instead of measuring its own. */
+    fill?: boolean;
 }) {
     const fit = useFitHeight<HTMLElement>();
     const [items, setItems] = useState<ChatItem[]>([]);
@@ -630,7 +632,11 @@ function ChatWindow({ url, attachment, staffSide, title, onActivity }: {
     const submit = () => (message.trim() || file) && !send.isPending && send.mutate();
 
     return (
-        <section ref={fit.ref} style={fit.style} className="card flex h-[calc(100dvh-11rem)] min-h-[24rem] flex-col overflow-hidden md:h-[calc(100dvh-8rem)]">
+        <section
+            ref={fit.ref}
+            style={fill ? undefined : fit.style}
+            className={`card flex min-h-0 flex-col overflow-hidden ${fill ? 'h-full' : 'h-[calc(100dvh-11rem)] min-h-[24rem] md:h-[calc(100dvh-8rem)]'}`}
+        >
             <header className="flex items-center gap-3 border-b border-slate-200 px-4 py-3">{title(meta)}</header>
             <div
                 ref={box}
@@ -685,6 +691,8 @@ export function ChatsPage() {
     const { clientId } = useParams();
     const qc = useQueryClient();
     const [search, setSearch] = useState('');
+    // The list and the window share one measured height: the page never scrolls, only their insides do.
+    const fit = useFitHeight<HTMLDivElement>();
     const list = useQuery({
         queryKey: ['chats', search],
         queryFn: async () => (await api.get<{ data: Conversation[] }>('/chats', { ...background, params: search ? { search } : {} })).data.data,
@@ -692,8 +700,8 @@ export function ChatsPage() {
     });
 
     return (
-        <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
-            <section className={`card flex flex-col overflow-hidden md:h-[calc(100dvh-8rem)] ${clientId ? 'hidden md:flex' : ''}`}>
+        <div ref={fit.ref} style={fit.style} className="grid h-[calc(100dvh-11rem)] min-h-[24rem] grid-rows-1 gap-4 md:grid-cols-[18rem_minmax(0,1fr)]">
+            <section className={`card flex min-h-0 flex-col overflow-hidden ${clientId ? 'hidden md:flex' : ''}`}>
                 <div className="border-b border-slate-200 p-3"><input type="search" aria-label="Search chats" className="ui-input" placeholder="Search clients" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
                 <QueryState query={list}>
                     <ul className="flex-1 divide-y divide-slate-100 overflow-y-auto">
@@ -717,6 +725,7 @@ export function ChatsPage() {
             </section>
             {clientId ? (
                 <ChatWindow
+                    fill
                     url={`/chats/${clientId}`}
                     staffSide
                     attachment={(m) => `/chats/${clientId}/messages/${m}/attachment`}

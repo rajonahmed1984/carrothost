@@ -244,7 +244,11 @@ class DomainRegistrar
         $info = $this->syncToPanel($domain->refresh());
         $domain->update(['provision_status' => 'done']);
 
-        return ['message' => 'Renewed for '.$years.' year(s). New expiry: '.($info['expires_at'] ?? 'see registrar').'.'];
+        return [
+            'message' => 'Renewed for '.$years.' year(s). New expiry: '.($info['expires_at'] ?? 'see registrar').'.',
+            // Where the renewed term starts: the expiry before this renewal.
+            'previous_expiry' => CarbonImmutable::createFromTimestamp($endtime)->toDateString(),
+        ];
     }
 
     /* ---------- Helpers ---------- */

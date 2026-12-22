@@ -29,6 +29,7 @@ class Settings
         'usd_rate' => 'billing.exchange_rates.USD',
         'invoice_due_days' => 'billing.invoice_due_days',
         'renewal_notice_days' => 'billing.renewal_notice_days',
+        'domain_renewal_notice_days' => 'billing.domain_renewal_notice_days',
         'credit_min_deposit' => 'billing.credit.min_deposit',
         'credit_max_deposit' => 'billing.credit.max_deposit',
         'credit_max_balance' => 'billing.credit.max_balance',
@@ -104,7 +105,7 @@ class Settings
         'sms_enabled', 'sms_invoice_created_enabled', 'sms_invoice_paid_enabled', 'sms_invoice_reminder_enabled',
     ];
 
-    public const INTEGERS = ['invoice_due_days', 'renewal_notice_days', 'suspend_after_days', 'ticket_auto_close_days', 'mail_port', 'terminate_after_days', 'reminder_before_due_days', 'overdue_notice_1', 'overdue_notice_2', 'overdue_notice_3'];
+    public const INTEGERS = ['invoice_due_days', 'renewal_notice_days', 'domain_renewal_notice_days', 'suspend_after_days', 'ticket_auto_close_days', 'mail_port', 'terminate_after_days', 'reminder_before_due_days', 'overdue_notice_1', 'overdue_notice_2', 'overdue_notice_3'];
 
     public static function apply(): void
     {

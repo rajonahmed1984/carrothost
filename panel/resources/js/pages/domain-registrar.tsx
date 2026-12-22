@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, KeyRound, Lock, RefreshCw, ShieldCheck, Unlock } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { api, errorMessage } from '../api';
-import { Button, ErrorNote, Field, Input, Modal, QueryState } from '../ui';
+import { Button, ErrorNote, Field, Input, Modal, QueryState, Select } from '../ui';
 import { alertDialog, confirmDialog } from '../dialog';
 import { day } from './client-tabs';
 
@@ -162,9 +162,20 @@ export function CommandModal({ id, kind, domain, registrar, years, eppCode, defa
     return (
         <Modal title={titles[kind]} onClose={onClose} wide={kind !== 'renew' && kind !== 'release'}>
             <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="space-y-4">
-                {spends && <p className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"><AlertTriangle size={15} className="mt-0.5 shrink-0" /> Charged to the {registrar} balance. No invoice is raised for the client here.</p>}
+                {spends && (
+                    <p className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                        <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+                        {kind === 'renew'
+                            ? `Charged to the ${registrar} balance. If the client has no invoice for this renewal yet, one is raised for them; paying it does not move the expiry again.`
+                            : `Charged to the ${registrar} balance. No invoice is raised for the client here.`}
+                    </p>
+                )}
                 {(kind === 'register' || kind === 'renew') && (
-                    <Field label="Years"><Input type="number" min={1} max={10} required value={period} onChange={(e) => setPeriod(Number(e.target.value))} /></Field>
+                    <Field label="Years">
+                        <Select required value={period} onChange={(e) => setPeriod(Number(e.target.value))}>
+                            {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} year{n > 1 ? 's' : ''}</option>)}
+                        </Select>
+                    </Field>
                 )}
                 {kind === 'transfer' && (
                     <Field label="EPP / auth code" hint={eppCode ? 'The stored code is not filled in for you; paste the current one from the old registrar' : 'From the current registrar'}><Input required value={authCode} onChange={(e) => setAuthCode(e.target.value)} /></Field>

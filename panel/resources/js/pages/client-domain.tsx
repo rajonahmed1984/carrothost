@@ -7,17 +7,19 @@ import { useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, errorMessage, money } from '../api';
 import { alertDialog, ask } from '../dialog';
-import { Button, Dropdown, ErrorNote, Field, Input, QueryState, Select, Status, Table } from '../ui';
+import { Button, Dropdown, ErrorNote, Field, Input, Modal, QueryState, Select, Status, Table } from '../ui';
 import { CopyButton, Fact, InfoRow, SectionCard, Stat, Tile } from './client-service';
 
 type Detail = {
     id: number; name: string; action: string; years: number; auto_renew: boolean; recurring_amount: string; status: string; expires_at: string | null; created_at: string;
     registered_at: string | null; next_due_date: string | null; nameservers: string[]; default_nameservers: string[]; registrar_lock: boolean; id_protection: boolean;
-    provision_status: string; manageable: boolean; synced_at: string | null; can_renew: boolean; renewal_invoice: { id: number; number: string; total: string; currency: string } | null;
+    provision_status: string; manageable: boolean; synced_at: string | null; can_renew: boolean; can_change_renewal: boolean;
+    renewal_invoice: { id: number; number: string; total: string; currency: string; years: number } | null; renew_options: RenewOption[];
     awaiting_transfer: boolean; has_auth_code: boolean;
     invoices: { id: number; number: string; status: string; currency: string; total: string; due_date: string }[];
     activity: { id: number; title: string; by: string; at: string | null }[];
 };
+type RenewOption = { years: number; amount: string; expires_at: string };
 type ContactForm = { name: string; company: string; email: string; address: string; city: string; state: string; country: string; zipcode: string; phone_cc: string; phone: string };
 type Live = {
     available: boolean; message: string | null; status?: string | null; statuses?: string[]; expires_at?: string | null; nameservers?: string[]; locked?: boolean; privacy?: boolean; privacy_allowed?: boolean;
@@ -59,6 +61,51 @@ function Switch({ on, busy, disabled, onChange, name }: { on: boolean; busy?: bo
     );
 }
 
+const years = (n: number) => `${n} year${n > 1 ? 's' : ''}`;
+
+/** Pick how many years to renew for. With an unpaid renewal invoice open, picking another term replaces it. */
+function RenewModal({ d, busy, error, onPick, onClose }: { d: Detail; busy: boolean; error: unknown; onPick: (years: number) => void; onClose: () => void }) {
+    const current = d.renewal_invoice?.years;
+    const [pick, setPick] = useState(current ?? (d.renew_options.some((o) => o.years === d.years) ? d.years : d.renew_options[0].years));
+    const chosen = d.renew_options.find((o) => o.years === pick);
+
+    return (
+        <Modal title={`Renew ${d.name}`} onClose={onClose}>
+            <form onSubmit={(e) => { e.preventDefault(); onPick(pick); }} className="space-y-4">
+                <p className="text-sm text-slate-600">
+                    {d.expires_at ? <>It expires on <strong className="text-slate-900">{shortDate(d.expires_at)}</strong>. </> : null}
+                    Choose how long to renew for. The years are added to the current expiry date once the invoice is paid.
+                </p>
+                <Field label="Renewal term">
+                    <div className="space-y-2">
+                        {d.renew_options.map((o) => (
+                            <label key={o.years} className="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-200 p-3 text-sm has-[:checked]:border-[var(--accent)] has-[:checked]:bg-[var(--accent-soft)]">
+                                <input type="radio" name="renew-years" checked={pick === o.years} onChange={() => setPick(o.years)} />
+                                <span className="min-w-0 flex-1">
+                                    <strong className="text-slate-900">{years(o.years)}</strong>
+                                    {o.years === current && <span className="ml-2 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">Current invoice</span>}
+                                    <span className="block text-xs text-slate-500">New expiry {shortDate(o.expires_at)}</span>
+                                </span>
+                                <span className="font-semibold text-slate-900 tabular-nums">{money(o.amount)}</span>
+                            </label>
+                        ))}
+                    </div>
+                </Field>
+                {d.renewal_invoice && pick !== current && (
+                    <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-xs text-amber-900"><Info size={14} className="mt-0.5 shrink-0" /> Invoice #{d.renewal_invoice.number} ({years(current ?? d.years)}) is cancelled and a new one is raised for {years(pick)}.</p>
+                )}
+                <ErrorNote error={error} />
+                <div className="flex justify-end gap-2">
+                    <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+                    {d.renewal_invoice && pick === current
+                        ? <Link to={`/invoices/${d.renewal_invoice.id}`} className="ui-btn ui-btn-primary"><Wallet size={14} /> Pay invoice</Link>
+                        : <Button disabled={busy || !chosen}><RotateCcw size={14} /> {busy ? 'Creating...' : `Create invoice${chosen ? ` (${money(chosen.amount)})` : ''}`}</Button>}
+                </div>
+            </form>
+        </Modal>
+    );
+}
+
 function ToggleRow({ icon, name, hint, children }: { icon: ReactNode; name: string; hint: string; children: ReactNode }) {
     return (
         <div className="flex items-center gap-3 py-3">
@@ -97,15 +144,18 @@ function DomainDetail({ d, canManage }: { d: Detail; canManage: boolean }) {
     const autoRenew = useMutation({ mutationFn: async (on: boolean) => (await api.put<Detail>(base, { auto_renew: on })).data, onSuccess: fresh, onError: fail });
     const lock = useMutation({ mutationFn: async (on: boolean) => (await api.post<Detail>(`${base}/lock`, { on })).data, onSuccess: (data) => { fresh(data); setNotice(`Registrar lock turned ${data.registrar_lock ? 'on' : 'off'}.`); }, onError: fail });
     const privacy = useMutation({ mutationFn: async (on: boolean) => (await api.post<Detail>(`${base}/privacy`, { on })).data, onSuccess: (data) => { fresh(data); setNotice(`ID protection turned ${data.id_protection ? 'on' : 'off'}.`); }, onError: fail });
+    const [renewing, setRenewing] = useState(false);
     const renew = useMutation({
-        mutationFn: async () => (await api.post<{ invoice_id: number; message: string }>(`${base}/renew`)).data,
+        mutationFn: async (years: number) => (await api.post<{ invoice_id: number; message: string }>(`${base}/renew`, { years })).data,
         onSuccess: (r) => {
+            setRenewing(false);
             setNotice(<>{r.message} <Link className="font-semibold underline" to={`/invoices/${r.invoice_id}`}>Pay invoice</Link></>);
             qc.invalidateQueries({ queryKey: ['client-domain', String(d.id)] });
             qc.invalidateQueries({ queryKey: ['client-overview'] });
         },
-        onError: fail,
     });
+    const openRenew = () => { renew.reset(); setRenewing(true); };
+    const canPickTerm = canManage && (d.can_renew || d.can_change_renewal) && d.renew_options.length > 0;
 
     const info = live.data?.available ? live.data : null;
     const locked = info?.locked ?? d.registrar_lock;
@@ -134,6 +184,8 @@ function DomainDetail({ d, canManage }: { d: Detail; canManage: boolean }) {
                     This transfer is in progress. {d.has_auth_code ? 'We have your auth code.' : 'We still need the auth (EPP) code from your current registrar.'} <button type="button" className="font-semibold underline" onClick={() => go('transfer')}>Transfer details</button>
                 </p>
             )}
+
+            {renewing && <RenewModal d={d} busy={renew.isPending} error={renew.error} onPick={(y) => renew.mutate(y)} onClose={() => setRenewing(false)} />}
 
             {/* Summary */}
             <section className="card overflow-hidden">
@@ -173,8 +225,11 @@ function DomainDetail({ d, canManage }: { d: Detail; canManage: boolean }) {
                     </div>
                     <div className="flex flex-wrap items-center gap-2 pt-3 lg:shrink-0 lg:justify-end lg:py-2">
                         {d.renewal_invoice
-                            ? <Link to={`/invoices/${d.renewal_invoice.id}`} className="ui-btn ui-btn-primary"><Wallet size={15} /> Pay renewal ({money(d.renewal_invoice.total, d.renewal_invoice.currency)})</Link>
-                            : canManage && d.can_renew && <button type="button" disabled={renew.isPending} onClick={() => ask(`Create a renewal invoice of ${money(d.recurring_amount)} for ${d.name} (${d.years} year${d.years > 1 ? 's' : ''})?`, () => renew.mutate())} className="ui-btn ui-btn-primary"><RotateCcw size={15} /> {renew.isPending ? 'Creating...' : 'Renew Now'}</button>}
+                            ? <>
+                                {canPickTerm && <button type="button" onClick={openRenew} className="ui-btn ui-btn-secondary"><CalendarDays size={15} /> Change term</button>}
+                                <Link to={`/invoices/${d.renewal_invoice.id}`} className="ui-btn ui-btn-primary"><Wallet size={15} /> Pay renewal · {years(d.renewal_invoice.years)} ({money(d.renewal_invoice.total, d.renewal_invoice.currency)})</Link>
+                            </>
+                            : canPickTerm && <button type="button" onClick={openRenew} className="ui-btn ui-btn-primary"><RotateCcw size={15} /> Renew Now</button>}
                         <Dropdown label="Manage domain" buttonClassName="ui-btn ui-btn-secondary" button={<>Manage Domain <ChevronDown size={14} /></>} menuClassName="w-56 py-1 text-sm">
                             <button type="button" role="menuitem" className={menuItem} onClick={() => go('nameservers')}><Network size={14} className="text-slate-400" /> Nameservers</button>
                             {tools && <button type="button" role="menuitem" className={menuItem} onClick={() => go('dns')}><ServerCog size={14} className="text-slate-400" /> DNS Records</button>}
@@ -228,7 +283,7 @@ function DomainDetail({ d, canManage }: { d: Detail; canManage: boolean }) {
 
                     <SectionCard icon={<LayoutGrid size={18} />} title="Quick Actions">
                         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
-                            {canManage && d.can_renew && <Tile icon={<RotateCcw size={18} />} tone="bg-emerald-100 text-emerald-700" name="Renew Domain" disabled={renew.isPending} onClick={() => ask(`Create a renewal invoice of ${money(d.recurring_amount)} for ${d.name}?`, () => renew.mutate())} />}
+                            {canPickTerm && !d.renewal_invoice && <Tile icon={<RotateCcw size={18} />} tone="bg-emerald-100 text-emerald-700" name="Renew Domain" onClick={openRenew} />}
                             {d.renewal_invoice && <Tile icon={<Wallet size={18} />} tone="bg-emerald-100 text-emerald-700" name="Pay Renewal" to={`/invoices/${d.renewal_invoice.id}`} />}
                             <Tile icon={<Network size={18} />} tone="bg-sky-100 text-sky-700" name="Nameservers" onClick={() => go('nameservers')} />
                             {tools && <Tile icon={<ServerCog size={18} />} tone="bg-indigo-100 text-indigo-700" name="DNS Records" onClick={() => go('dns')} />}

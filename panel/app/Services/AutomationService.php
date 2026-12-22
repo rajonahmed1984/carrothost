@@ -28,6 +28,7 @@ class AutomationService
         private readonly CustomerMailer $mailer,
         private readonly ServiceTools $tools,
         private readonly DomainRegistrar $registrar,
+        private readonly RenewalService $renewals,
     ) {}
 
     /**
@@ -42,6 +43,9 @@ class AutomationService
         $today = today();
         $sent = 0;
 
+        // Domain renewals get their own expiry reminders before expiry (with SMS), so no second one then.
+        $domainRemindersOn = trim((string) config('billing.reminders.domain_days')) !== '';
+
         $invoices = Invoice::with('client', 'items')
             ->where('status', 'unpaid')
             ->where('reminder_stage', '<', 1 + count($overdue))
@@ -55,7 +59,8 @@ class AutomationService
 
             $late = (int) $invoice->due_date->diffInDays($today, false); // negative before the due date
             $target = 0;
-            if ($before > 0 && $late >= -$before && $late < 0 && $invoice->created_at->lt(now()->subDay())) {
+            $domainRenewal = $domainRemindersOn && $invoice->items->every(fn ($item) => bccomp((string) $item->amount, '0', 2) <= 0 || ($item->domain_id && $item->kind === 'renewal'));
+            if ($before > 0 && ! $domainRenewal && $late >= -$before && $late < 0 && $invoice->created_at->lt(now()->subDay())) {
                 $target = 1; // a fresh invoice already had its "invoice created" email
             }
             foreach ($overdue as $i => $days) {
@@ -77,11 +82,15 @@ class AutomationService
         return $sent;
     }
 
-    /** Expiry reminders on the configured days before (and after) expiry, recorded in Domain Reminder History. */
+    /**
+     * Expiry reminders on the configured days before (and after) expiry, recorded in Domain Reminder History.
+     * Before expiry each one first makes sure a domain set to auto renew has its renewal invoice, so the
+     * reminder always carries a pay link; the reminder SMS goes with it.
+     */
     public function domainReminders(): int
     {
         $days = collect(explode(',', (string) config('billing.reminders.domain_days')))
-            ->filter(fn ($d) => trim($d) !== "" && is_numeric(trim($d)))->map(fn ($d) => (int) trim($d))->unique()->sortDesc()->values();
+            ->filter(fn ($d) => trim($d) !== '' && is_numeric(trim($d)))->map(fn ($d) => (int) trim($d))->unique()->sortDesc()->values();
 
         if ($days->isEmpty()) {
             return 0;
@@ -112,7 +121,22 @@ class AutomationService
                 continue;
             }
 
+            $invoice = null;
+            $fresh = false;
+            if ($left >= 0 && $domain->auto_renew && in_array($domain->status, RenewalService::DOMAIN_STATUSES, true)) {
+                try {
+                    ['invoice' => $invoice, 'created' => $fresh] = $this->renewals->ensureDomainInvoice($domain);
+                } catch (Throwable $e) {
+                    ActivityLog::record('domain.renewal_invoice_failed', $domain, ['error' => mb_strimwidth($e->getMessage(), 0, 300, '...')]);
+                    report($e);
+                }
+            }
+
             $this->mailer->domainExpiry($domain, $left);
+            // A fresh invoice already sent its own "invoice created" SMS.
+            if ($invoice && ! $fresh) {
+                SendInvoiceSms::notify($invoice->id, 'invoice_reminder');
+            }
             DomainReminder::create([
                 'domain_id' => $domain->id,
                 'type' => $days->search($step) + 1,
@@ -340,7 +364,7 @@ class AutomationService
     /** Last run of each daily task, for the Automation settings page. */
     public static function lastRuns(): array
     {
-        return \App\Models\ActivityLog::where('action', 'automation.run')
+        return ActivityLog::where('action', 'automation.run')
             ->where('created_at', '>', now()->subDays(14))
             ->latest('id')->limit(400)->get(['context', 'created_at'])
             ->groupBy(fn ($log) => $log->context['task'] ?? 'unknown')

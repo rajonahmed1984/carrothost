@@ -32,7 +32,7 @@ const SMS_EVENT_LABELS: Record<string, string> = { invoice_created: 'Invoice cre
 
 type Values = {
     company_name: string; company_email: string | null; pay_to_text: string | null; company_country: string | null; time_zone: string;
-    currency: string; usd_rate: string | null; invoice_due_days: number; renewal_notice_days: number; credit_min_deposit: string; credit_max_deposit: string; credit_max_balance: string; suspension_enabled: boolean; suspend_after_days: number;
+    currency: string; usd_rate: string | null; invoice_due_days: number; renewal_notice_days: number; domain_renewal_notice_days: number; credit_min_deposit: string; credit_max_deposit: string; credit_max_balance: string; suspension_enabled: boolean; suspend_after_days: number;
     unsuspension_enabled: boolean; ticket_auto_close_days: number; domain_allow_register: boolean; domain_allow_transfer: boolean;
     domain_allow_own: boolean; domain_auto_renew: boolean; nameserver_1: string | null; nameserver_2: string | null; nameserver_3: string | null;
     nameserver_4: string | null; nameserver_5: string | null; recaptcha_enabled: boolean; recaptcha_site_key: string | null;
@@ -391,10 +391,12 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
                 <div className={tab.key === 'automation' ? 'space-y-4' : 'hidden'}>
                     <Section title="Lifecycle Automation">
                         <div className="grid gap-4 md:grid-cols-2">
-                            <Field label="Renewal invoice days" hint="Days before the due date that a renewal invoice is raised.">
+                            <Field label="Renewal invoice days" hint="Days before the due date that a service's renewal invoice is raised.">
                                 <Input type="number" min="0" max="90" required {...text('renewal_notice_days')} />
                             </Field>
-                            <div />
+                            <Field label="Domain renewal invoice days" hint="Days before expiry that a domain's renewal invoice is raised (domains set to auto renew).">
+                                <Input type="number" min="0" max="120" required {...text('domain_renewal_notice_days')} />
+                            </Field>
                             <Check checked={values.suspension_enabled} onChange={set('suspension_enabled')} label="Suspend services that stay unpaid" />
                             <Field label="Suspend after days" hint="Days past the due date before suspending.">
                                 <Input type="number" min="0" max="365" required {...text('suspend_after_days')} />
@@ -416,8 +418,8 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
                             <Field label="3rd overdue notice" hint="Days after. 0 = off"><Input type="number" min="0" max="365" required {...text('overdue_notice_3')} /></Field>
                         </div>
                         <div className="mt-4 grid gap-4 md:grid-cols-2">
-                            <Field label="Domain expiry reminders" hint="Days before expiry, comma separated; a negative number is days after. e.g. 30,14,7,3,1,-3">
-                                <Input placeholder="30,14,7,3,1,-3" {...text('domain_reminder_days')} />
+                            <Field label="Domain expiry reminders" hint="Days before expiry, comma separated; a negative number is days after. Each reminder before expiry raises the renewal invoice first if it is missing. e.g. 15,7,3,1,-3">
+                                <Input placeholder="15,7,3,1,-3" {...text('domain_reminder_days')} />
                             </Field>
                         </div>
                     </Section>

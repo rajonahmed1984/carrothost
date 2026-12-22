@@ -6,6 +6,7 @@ use App\Payments\SslCommerzDriver;
 use App\Provisioning\CpanelModule;
 use App\Provisioning\WebdockModule;
 use App\Provisioning\WebuzoModule;
+use App\Services\LogicBoxesClient;
 
 return [
     'currency' => env('BILLING_CURRENCY', 'BDT'),
@@ -42,6 +43,9 @@ return [
     // Days before the due date that a renewal invoice is raised.
     'renewal_notice_days' => (int) env('BILLING_RENEWAL_NOTICE_DAYS', 14),
 
+    // Days before expiry that a domain's renewal invoice is raised. Its expiry reminders follow (reminders.domain_days).
+    'domain_renewal_notice_days' => (int) env('BILLING_DOMAIN_RENEWAL_NOTICE_DAYS', 30),
+
     // Days after the due date that an unpaid service is suspended.
     'suspension_enabled' => true,
     'suspend_after_days' => (int) env('BILLING_SUSPEND_AFTER_DAYS', 3),
@@ -59,7 +63,7 @@ return [
     'reminders' => [
         'before_due_days' => 3,
         'overdue_days' => [1, 3, 7],
-        'domain_days' => '30,14,7,3,1,-3',
+        'domain_days' => '15,7,3,1,-3',
     ],
 
     // Daily: refresh disk and bandwidth from the servers, and expiry and status from the registrars.
@@ -126,8 +130,8 @@ return [
     'webdock' => ['default_image' => env('WEBDOCK_DEFAULT_IMAGE')],
 
     'registrars' => [
-        'resellcube' => ['name' => 'ResellCube', 'class' => \App\Services\LogicBoxesClient::class],
-        'stargate' => ['name' => 'StarGate / UK2', 'class' => \App\Services\LogicBoxesClient::class],
+        'resellcube' => ['name' => 'ResellCube', 'class' => LogicBoxesClient::class],
+        'stargate' => ['name' => 'StarGate / UK2', 'class' => LogicBoxesClient::class],
     ],
 
     'gateways' => [

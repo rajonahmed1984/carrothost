@@ -7,6 +7,7 @@ use App\Models\Client;
 use App\Models\Domain;
 use App\Models\Invoice;
 use App\Models\Registrar;
+use App\Services\BillingService;
 use App\Services\RenewalService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -106,6 +107,41 @@ class ClientDomainManageTest extends TestCase
 
         $this->travelTo(today()->addDays(180));
         $this->assertSame(0, app(RenewalService::class)->generateInvoices());
+    }
+
+    public function test_customer_picks_a_renewal_term_and_paying_adds_those_years(): void
+    {
+        $id = $this->domain->id;
+        $expires = $this->domain->expires_at->copy();
+
+        $this->getJson("/api/client/domains/{$id}")->assertOk()
+            ->assertJsonPath('renew_options.0', ['years' => 1, 'amount' => '1638.00', 'expires_at' => $expires->copy()->addYear()->toDateString()])
+            ->assertJsonPath('renew_options.2.years', 3)->assertJsonPath('renew_options.2.amount', '4914.00');
+        $this->postJson("/api/client/domains/{$id}/renew", ['years' => 7])->assertJsonValidationErrors('years');
+
+        // A 1-year invoice is open; switching to 3 years cancels it and raises a new one.
+        $first = $this->postJson("/api/client/domains/{$id}/renew", ['years' => 1])->assertOk()->json('invoice_id');
+        $this->getJson("/api/client/domains/{$id}")->assertJsonPath('can_change_renewal', true)->assertJsonPath('renewal_invoice.years', 1);
+        $second = $this->postJson("/api/client/domains/{$id}/renew", ['years' => 3])->assertOk()->json('invoice_id');
+        $this->assertNotSame($first, $second);
+        $this->assertSame('cancelled', Invoice::find($first)->status);
+        $this->assertSame('4914.00', Invoice::find($second)->total);
+        $this->assertSame($second, $this->postJson("/api/client/domains/{$id}/renew", ['years' => 3])->json('invoice_id'), 'The same term reuses the open invoice.');
+
+        app(BillingService::class)->recordPayment(Invoice::find($second), 'manual', 'TX-3YR', '4914.00');
+        $this->assertSame($expires->copy()->addYears(3)->toDateString(), $this->domain->refresh()->expires_at->toDateString());
+        $this->assertSame(1, $this->domain->years, 'The usual term stays as it was.');
+    }
+
+    public function test_an_open_renewal_with_a_payment_cannot_change_term(): void
+    {
+        $id = $this->domain->id;
+        $invoice = Invoice::find($this->postJson("/api/client/domains/{$id}/renew")->json('invoice_id'));
+        app(BillingService::class)->recordPayment($invoice, 'manual', 'TX-PART', '100.00');
+
+        $this->getJson("/api/client/domains/{$id}")->assertJsonPath('can_change_renewal', false);
+        $this->postJson("/api/client/domains/{$id}/renew", ['years' => 2])->assertJsonValidationErrors('years');
+        $this->assertSame('unpaid', $invoice->refresh()->status);
     }
 
     public function test_pending_and_foreign_domains_are_kept_out(): void

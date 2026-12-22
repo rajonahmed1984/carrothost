@@ -8,11 +8,13 @@ use App\Models\Domain;
 use App\Models\Invoice;
 use App\Services\BillingService;
 use App\Services\DomainRegistrar;
+use App\Services\InvoiceActions;
 use App\Services\LogicBoxesClient;
 use App\Support\BillingPeriod;
 use App\Support\DomainContact;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -20,6 +22,9 @@ use RuntimeException;
 /** The signed-in customer's own domains, and the changes they can make at the registrar themselves. */
 class DomainController extends Controller
 {
+    /** Renewal terms, in years, the customer can pick besides the domain's own. */
+    private const RENEW_TERMS = [1, 2, 3];
+
     private const FIELDS = ['id', 'name', 'action', 'years', 'auto_renew', 'recurring_amount', 'status', 'expires_at', 'created_at'];
 
     /** What the customer sees in a domain's activity, and how it reads. */
@@ -64,8 +69,11 @@ class DomainController extends Controller
             // Lock, privacy, contacts, EPP and DNS go to the registrar, so they need the domain there.
             'manageable' => $this->manageable($domain),
             'synced_at' => $domain->registrar_synced_at?->toIso8601String(),
-            'can_renew' => in_array($domain->status, ['active', 'grace', 'expired'], true) && $domain->expires_at !== null && ! $renewal,
-            'renewal_invoice' => $renewal?->only('id', 'number', 'total', 'currency'),
+            'can_renew' => $this->renewable($domain) && ! $renewal,
+            // An unpaid renewal nothing was paid on can be swapped for one with another term.
+            'can_change_renewal' => $this->renewable($domain) && $renewal && $this->replaceable($renewal, $domain),
+            'renewal_invoice' => $renewal ? [...$renewal->only('id', 'number', 'total', 'currency'), 'years' => $this->invoicedYears($renewal, $domain)] : null,
+            'renew_options' => $this->renewable($domain) ? $this->renewOptions($domain) : [],
             'awaiting_transfer' => $domain->action === 'transfer' && $domain->status === 'pending',
             'has_auth_code' => $domain->epp_code !== null,
             'invoices' => Invoice::whereHas('items', fn ($q) => $q->where('domain_id', $domain->id))
@@ -221,27 +229,55 @@ class DomainController extends Controller
 
     /* ---------- Renew and transfer ---------- */
 
-    /** Raises the renewal invoice now; paying it renews the domain. An unpaid one is reused. */
-    public function renew(Request $request, int $id, BillingService $billing)
+    /**
+     * Raises the renewal invoice now for the term the customer picks; paying it renews the domain for that term.
+     * An unpaid one for the same term is reused; one for another term is swapped while nothing is paid on it.
+     */
+    public function renew(Request $request, int $id, BillingService $billing, InvoiceActions $invoices)
     {
         $domain = $this->own($request, $id);
 
-        if (! in_array($domain->status, ['active', 'grace', 'expired'], true) || ! $domain->expires_at) {
+        if (! $this->renewable($domain)) {
             throw ValidationException::withMessages(['domain' => 'This domain cannot be renewed here. Contact support.']);
         }
 
-        $invoice = $this->unpaidRenewal($domain) ?? $billing->createInvoice($domain->client, [BillingPeriod::line([
-            'description' => "Domain renewal: {$domain->name} ({$domain->years} yr)",
-            'amount' => $domain->recurring_amount,
-            'kind' => 'renewal',
-            'domain_id' => $domain->id,
-        ], BillingPeriod::forYears($domain->years, $domain->expires_at))], today());
+        $options = collect($this->renewOptions($domain))->keyBy('years');
+        $years = (int) ($request->validate(['years' => ['sometimes', 'integer', Rule::in($options->keys()->all())]], ['years.in' => 'Choose a renewal term from the list.'])['years'] ?? $domain->years);
+        if (! $options->has($years)) {
+            throw ValidationException::withMessages(['years' => 'Choose a renewal term from the list.']);
+        }
+
+        $open = $this->unpaidRenewal($domain);
+        if ($open && $this->invoicedYears($open, $domain) === $years) {
+            return $this->renewed($open, $years);
+        }
+        if ($open && ! $this->replaceable($open, $domain)) {
+            throw ValidationException::withMessages(['years' => "Invoice {$open->number} is already raised for this renewal. Pay it, or contact support to change the term."]);
+        }
+
+        $invoice = DB::transaction(function () use ($open, $invoices, $billing, $domain, $years, $options) {
+            if ($open) {
+                $invoices->cancel($open); // gives back any credit applied to it
+            }
+
+            return $billing->createInvoice($domain->client, [BillingPeriod::line([
+                'description' => "Domain renewal: {$domain->name} ({$years} yr)",
+                'amount' => $options[$years]['amount'],
+                'kind' => 'renewal',
+                'domain_id' => $domain->id,
+            ], BillingPeriod::forYears($years, $domain->expires_at))], today());
+        });
 
         // The daily renewal run then skips this term instead of raising a second invoice.
         $domain->forceFill(['renewal_invoiced_for' => $domain->expires_at])->save();
-        ActivityLog::record('domain.renewal_requested', $domain, ['invoice_id' => $invoice->id]);
+        ActivityLog::record('domain.renewal_requested', $domain, ['invoice_id' => $invoice->id, 'years' => $years, 'replaced_invoice_id' => $open?->id]);
 
-        return ['invoice_id' => $invoice->id, 'message' => "Invoice {$invoice->number} is ready. The domain is renewed for {$domain->years} year(s) once it is paid."];
+        return $this->renewed($invoice, $years);
+    }
+
+    private function renewed(Invoice $invoice, int $years): array
+    {
+        return ['invoice_id' => $invoice->id, 'message' => "Invoice {$invoice->number} is ready. The domain is renewed for {$years} year(s) once it is paid."];
     }
 
     /** For a transfer still waiting: the auth code from the current registrar. */
@@ -283,11 +319,52 @@ class DomainController extends Controller
         return in_array($domain->status, ['active', 'grace'], true) && $domain->registrar && config("billing.registrars.{$domain->registrar}");
     }
 
+    private function renewable(Domain $domain): bool
+    {
+        return in_array($domain->status, ['active', 'grace', 'expired'], true) && $domain->expires_at !== null;
+    }
+
+    /**
+     * The terms on offer with their price and new expiry. The domain's own term costs its renewal price;
+     * others are that price per year. The registry holds a domain at most ten years ahead.
+     *
+     * @return array<int, array{years: int, amount: string, expires_at: string}>
+     */
+    private function renewOptions(Domain $domain): array
+    {
+        $own = max(1, (int) $domain->years);
+        $limit = today()->addYearsNoOverflow(10);
+
+        return collect([...self::RENEW_TERMS, $own])->unique()->sort()->values()
+            ->map(fn (int $years) => [
+                'years' => $years,
+                'amount' => $domain->renewalPrice($years),
+                'expires_at' => $domain->expires_at->copy()->addYearsNoOverflow($years)->toDateString(),
+            ])
+            ->filter(fn (array $o) => $o['expires_at'] <= $limit->toDateString())
+            ->values()->all();
+    }
+
+    /** The term an unpaid renewal invoice is for, read from its line's period. */
+    private function invoicedYears(Invoice $invoice, Domain $domain): int
+    {
+        $line = $invoice->items->firstWhere(fn ($item) => $item->domain_id === $domain->id && $item->kind === 'renewal');
+
+        return BillingPeriod::wholeYears($line?->period_start, $line?->period_end) ?? max(1, (int) $domain->years);
+    }
+
+    /** Nothing paid on it and it bills only this domain's renewal, so cancelling it loses nothing else. */
+    private function replaceable(Invoice $invoice, Domain $domain): bool
+    {
+        return ! $invoice->payments()->exists()
+            && $invoice->items->every(fn ($item) => bccomp((string) $item->amount, '0', 2) <= 0 || ($item->domain_id === $domain->id && $item->kind === 'renewal' && ! $item->record_only));
+    }
+
     private function unpaidRenewal(Domain $domain): ?Invoice
     {
         return Invoice::where('client_id', $domain->client_id)->where('status', 'unpaid')
             ->whereHas('items', fn ($q) => $q->where('domain_id', $domain->id)->where('kind', 'renewal'))
-            ->latest('id')->first();
+            ->with('items')->latest('id')->first();
     }
 
     private function record(Request $request, bool $adding): array
