@@ -37,7 +37,7 @@ import {
   CreditCard,
   RefreshCw,
 } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 import { ServerSideTrackerMockup, SST_PLUGIN_VERSION } from "@/components/ServerSideTrackerMockup";
 
 const PLUGIN_ZIP = `carrothost-server-side-tracker-${SST_PLUGIN_VERSION}.zip`;
@@ -192,10 +192,132 @@ const sectionIds = [
   "troubleshooting",
 ];
 
+/** What each WooCommerce event sends: a table on wide screens, one card per event on phones. */
+function EventMap({ lang }: { lang: "bn" | "en" }) {
+  const bn = lang === "bn";
+  const labels = {
+    trigger: bn ? "ট্রিগার লোকেশন" : "Trigger Location",
+    payload: bn ? "পাঠানো ডেটা" : "Payload",
+    via: bn ? "কোথায় যায়" : "Sent via",
+  };
+  const events = [
+    {
+      name: "ViewContent",
+      ga4: "view_item",
+      color: "text-brand-green",
+      trigger: bn ? "সিঙ্গেল প্রোডাক্ট পেজ" : "Single Product Page",
+      payload: "content_ids, content_name, content_type, value, currency",
+      via: bn ? "Pixel + CAPI (ডিডুপ্লিকেটেড), GA4 dataLayer" : "Pixel + CAPI (deduplicated), GA4 dataLayer",
+    },
+    {
+      name: "AddToCart",
+      ga4: "add_to_cart",
+      color: "text-brand-orange",
+      trigger: bn ? "AJAX ও সাধারণ Add to Cart" : "AJAX & standard Add to Cart",
+      payload: "content_ids, contents (id, quantity, price), value, currency",
+      via: bn ? "Pixel + CAPI (ডিডুপ্লিকেটেড), GA4 dataLayer" : "Pixel + CAPI (deduplicated), GA4 dataLayer",
+    },
+    {
+      name: "InitiateCheckout",
+      ga4: "begin_checkout",
+      color: "text-foreground",
+      trigger: bn ? "চেকআউট পেজ" : "Checkout Page",
+      payload: "content_ids, contents, num_items, value, currency",
+      via: bn ? "Pixel + CAPI (ডিডুপ্লিকেটেড), GA4 dataLayer" : "Pixel + CAPI (deduplicated), GA4 dataLayer",
+    },
+    {
+      name: "Purchase",
+      ga4: "purchase",
+      color: "text-primary",
+      trigger: bn ? "থ্যাংক ইউ পেজ + পেমেন্ট সম্পন্ন (processing/completed)" : "Thank-you page + payment complete (processing/completed)",
+      payload: bn ? "order_id, value, currency, contents; হ্যাশড email, phone, নাম, শহর; IP, User-Agent, fbp, fbc" : "order_id, value, currency, contents; hashed email, phone, name, city; IP, User-Agent, fbp, fbc",
+      via: bn ? "প্রতি অর্ডারে একবার: CAPI সার্ভার থেকে, Pixel ও GA4 ব্রাউজার থেকে" : "Once per order: CAPI from the server, Pixel & GA4 from the browser",
+    },
+    {
+      name: "PageView",
+      ga4: "",
+      color: "text-brand-green",
+      trigger: bn ? "সব পেজ (ক্যাশড পেজেও)" : "All pages (cache-safe)",
+      payload: bn ? "fbp, fbc, external_id, আসল IP ও User-Agent" : "fbp, fbc, external_id, real IP & User-Agent",
+      via: bn ? "Pixel + CAPI (ডিডুপ্লিকেটেড)" : "Pixel + CAPI (deduplicated)",
+    },
+  ];
+  const fields = ["trigger", "payload", "via"] as const;
+
+  return (
+    <>
+      <div className="space-y-3 md:hidden">
+        {events.map((ev) => (
+          <div key={ev.name} className="rounded-2xl border border-border bg-card p-4 shadow-soft">
+            <h3 className={`font-mono text-sm font-bold ${ev.color}`}>
+              {ev.name}
+              {ev.ga4 && <span className="ml-2 font-normal text-muted-foreground">{ev.ga4}</span>}
+            </h3>
+            <dl className="mt-3 space-y-2.5 text-sm">
+              {fields.map((f) => (
+                <div key={f}>
+                  <dt className="text-xs font-bold text-foreground">{labels[f]}</dt>
+                  <dd className="mt-0.5 break-words text-muted-foreground">{ev[f]}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))}
+      </div>
+
+      <div className="hidden overflow-x-auto rounded-2xl border border-border bg-card shadow-soft md:block">
+        <table className="w-full min-w-[640px] text-left text-xs border-collapse">
+          <thead>
+            <tr className="border-b border-border bg-secondary/60">
+              <th className="p-3.5 font-bold text-foreground">
+                {bn ? "ইভেন্ট (Meta / GA4)" : "Event (Meta / GA4)"}
+              </th>
+              {fields.map((f) => (
+                <th key={f} className="p-3.5 font-bold text-foreground">
+                  {labels[f]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border text-muted-foreground">
+            {events.map((ev) => (
+              <tr key={ev.name}>
+                <td className={`p-3.5 font-mono font-bold ${ev.color}`}>
+                  {ev.name}
+                  {ev.ga4 && (
+                    <span className="block font-normal text-muted-foreground">{ev.ga4}</span>
+                  )}
+                </td>
+                {fields.map((f) => (
+                  <td key={f} className="p-3.5">
+                    {ev[f]}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 function WordPressPluginDocPage() {
   const [lang, setLang] = useState<"bn" | "en">("bn");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<string>("overview");
+  const topicBar = useRef<HTMLDivElement>(null);
+
+  // Keep the current topic visible in the phone topic bar as the page scrolls.
+  useEffect(() => {
+    const bar = topicBar.current;
+    const chip = bar?.querySelector<HTMLElement>("[aria-current]");
+    if (!bar || !chip) return;
+    const offset = chip.getBoundingClientRect().left - bar.getBoundingClientRect().left;
+    // The first topic goes back to the very start, so the bar's label shows too.
+    const left = activeSection === sectionIds[0] ? 0 : bar.scrollLeft + offset - 24;
+    bar.scrollTo({ left, behavior: "smooth" });
+  }, [activeSection]);
 
   const handleCopy = (text: string, key: string) => {
     navigator.clipboard.writeText(text);
@@ -239,7 +361,8 @@ function WordPressPluginDocPage() {
     setActiveSection(id);
     const element = document.getElementById(id);
     if (element) {
-      const yOffset = -90;
+      // Phones and tablets also have the topic bar under the header.
+      const yOffset = window.innerWidth < 1024 ? -128 : -90;
       const y = element.getBoundingClientRect().top + window.pageYOffset + yOffset;
       window.scrollTo({ top: y, behavior: "smooth" });
       try {
@@ -284,7 +407,7 @@ function WordPressPluginDocPage() {
       <Header />
 
       {/* Doc Page Header */}
-      <header className="relative overflow-hidden bg-gradient-soft py-14 md:py-20 border-b border-border">
+      <header className="relative overflow-hidden bg-gradient-soft py-10 md:py-20 border-b border-border">
         <div className="absolute top-1/4 left-10 h-72 w-72 rounded-full bg-brand-orange/10 blur-3xl pointer-events-none" />
         <div className="absolute bottom-1/4 right-10 h-72 w-72 rounded-full bg-brand-green/10 blur-3xl pointer-events-none" />
 
@@ -301,7 +424,7 @@ function WordPressPluginDocPage() {
                 <div className="inline-flex items-center rounded-xl bg-card border border-border p-1 shadow-soft">
                   <button
                     onClick={() => setLang("bn")}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    className={`px-3 py-2 sm:py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                       lang === "bn"
                         ? "bg-brand-orange text-white shadow-soft"
                         : "text-muted-foreground hover:text-foreground"
@@ -311,7 +434,7 @@ function WordPressPluginDocPage() {
                   </button>
                   <button
                     onClick={() => setLang("en")}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    className={`px-3 py-2 sm:py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                       lang === "en"
                         ? "bg-brand-orange text-white shadow-soft"
                         : "text-muted-foreground hover:text-foreground"
@@ -350,13 +473,13 @@ function WordPressPluginDocPage() {
                 )}
               </p>
 
-              <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground pt-1">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground pt-1">
                 <span>{lang === "bn" ? "প্লাগইন ভার্সন:" : "Plugin Version:"} <strong className="text-foreground">{SST_PLUGIN_VERSION} (Official)</strong></span>
-                <span>•</span>
+                <span className="hidden sm:inline">•</span>
                 <span>WordPress: <strong className="text-foreground">5.8+</strong></span>
-                <span>•</span>
+                <span className="hidden sm:inline">•</span>
                 <span>PHP: <strong className="text-foreground">7.4 to 8.3</strong></span>
-                <span>•</span>
+                <span className="hidden sm:inline">•</span>
                 <span className="text-brand-green font-semibold">{lang === "bn" ? "হোস্টিংয়ের সাথে ১০০% ফ্রি" : "100% Free with Hosting"}</span>
               </div>
             </div>
@@ -369,7 +492,7 @@ function WordPressPluginDocPage() {
                   {lang === "bn" ? "প্লাগইন ডাউনলোড" : "Plugin Download"}
                 </span>
               </div>
-              <h2 className="text-sm font-bold text-foreground break-all">{PLUGIN_ZIP}</h2>
+              <h2 className="text-sm font-bold text-foreground break-words">{PLUGIN_ZIP}</h2>
               <p className="text-xs text-muted-foreground">
                 {lang === "bn"
                   ? `অফিসিয়াল রিলিজ v${SST_PLUGIN_VERSION} — নতুন ড্যাশবোর্ড, GA4 ইকমার্স ইভেন্ট, Pixel + CAPI ডিডুপ্লিকেশন ও Catalog Feed সহ।`
@@ -391,7 +514,7 @@ function WordPressPluginDocPage() {
       {/* Main Documentation Container */}
       <div className="mx-auto max-w-6xl px-6 py-10 md:py-12 flex-1 w-full">
         {/* Mobile Sticky Horizontal Table of Contents Bar */}
-        <div className="lg:hidden sticky top-16 z-30 -mx-6 px-6 py-2.5 bg-background/95 backdrop-blur-md border-b border-border shadow-sm mb-6 overflow-x-auto scrollbar-none flex items-center gap-2">
+        <div ref={topicBar} className="lg:hidden sticky top-16 z-30 -mx-6 px-6 py-2.5 bg-background/95 backdrop-blur-md border-b border-border shadow-sm mb-6 overflow-x-auto scrollbar-none flex items-center gap-2">
           <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider shrink-0 flex items-center gap-1">
             <Layers className="h-3 w-3 text-brand-orange" />
             {lang === "bn" ? "টপিক:" : "Topics:"}
@@ -402,8 +525,9 @@ function WordPressPluginDocPage() {
               <a
                 key={item.id}
                 href={`#${item.id}`}
+                aria-current={isActive ? "true" : undefined}
                 onClick={(e) => handleNavClick(e, item.id)}
-                className={`text-xs px-3 py-1.5 rounded-full shrink-0 font-medium transition-all ${
+                className={`text-xs px-3 py-2 rounded-full shrink-0 font-medium transition-all ${
                   isActive
                     ? "bg-brand-orange text-white font-bold shadow-soft"
                     : "bg-secondary/70 text-muted-foreground hover:text-foreground hover:bg-secondary"
@@ -486,12 +610,12 @@ function WordPressPluginDocPage() {
           </aside>
 
           {/* Main Documentation Body */}
-          <main className="lg:col-span-8 space-y-16">
+          <main className="min-w-0 space-y-12 sm:space-y-16 lg:col-span-8 [&_svg]:shrink-0">
             {/* Section 1: Overview / কেন এই ফিচারটি ব্যবহার করবেন? */}
-            <section id="overview" className="space-y-5 scroll-mt-28">
+            <section id="overview" className="space-y-5 scroll-mt-32 lg:scroll-mt-28">
               <div className="flex items-center gap-2 border-b border-border pb-3">
                 <Zap className="h-5 w-5 text-brand-orange" />
-                <h2 className="text-2xl font-extrabold text-foreground">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-foreground">
                   {lang === "bn" ? "কেন এই ফিচারটি ব্যবহার করবেন?" : "Why Use This Feature?"}
                 </h2>
               </div>
@@ -511,42 +635,42 @@ function WordPressPluginDocPage() {
               </p>
 
               <div className="grid sm:grid-cols-3 gap-4 pt-1">
-                <div className="rounded-2xl border border-border bg-card p-5 shadow-soft space-y-2">
+                <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-soft space-y-2">
                   <div className="h-9 w-9 rounded-xl bg-brand-green/10 text-brand-green flex items-center justify-center">
                     <Globe className="h-5 w-5" />
                   </div>
                   <h3 className="font-bold text-sm text-foreground">
                     {lang === "bn" ? "১০০% ফার্স্ট-পার্টি ডেটা" : "100% First-Party Data"}
                   </h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
+                  <p className="text-sm sm:text-xs text-muted-foreground leading-relaxed">
                     {lang === "bn"
                       ? "ট্র্যাকিং নিজস্ব ডোমেইন দিয়ে প্রক্সি হওয়ায় Safari ITP ও ব্রাউজার কুকি রেস্ট্রিকশন অনায়াসে বাইপাস হয়।"
                       : "Tracking is proxied through your own domain, bypassing Safari ITP and browser cookie expiration limits."}
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-border bg-card p-5 shadow-soft space-y-2">
+                <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-soft space-y-2">
                   <div className="h-9 w-9 rounded-xl bg-brand-orange/10 text-brand-orange flex items-center justify-center">
                     <ShieldCheck className="h-5 w-5" />
                   </div>
                   <h3 className="font-bold text-sm text-foreground">
                     {lang === "bn" ? "অ্যাড-ব্লকার প্রতিরোধ" : "Ad-Blocker Resistant"}
                   </h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
+                  <p className="text-sm sm:text-xs text-muted-foreground leading-relaxed">
                     {lang === "bn"
                       ? "ডেটা থার্ড-পার্টি গুগল/মেটা ডোমেইনে না গিয়ে সাইটের ইন্টারনাল পাথে পৌঁছায়, ফলে অ্যাড-ব্লকার ট্র্যাকিং আটকাতে পারে না।"
                       : "Data reaches internal endpoints rather than 3rd-party Google/Meta domains, preventing ad-blockers from blocking events."}
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-border bg-card p-5 shadow-soft space-y-2">
+                <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-soft space-y-2">
                   <div className="h-9 w-9 rounded-xl bg-brand-green/10 text-brand-green flex items-center justify-center">
                     <Zap className="h-5 w-5" />
                   </div>
                   <h3 className="font-bold text-sm text-foreground">
                     {lang === "bn" ? "জিরো সার্ভার লোড" : "Zero Server Load"}
                   </h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
+                  <p className="text-sm sm:text-xs text-muted-foreground leading-relaxed">
                     {lang === "bn"
                       ? "ব্যাকগ্রাউন্ডে কোনো ভারী Node.js বা অতিরিক্ত ডকার কনটেইনার চলে না, তাই সাইট থাকে দ্রুত।"
                       : "No heavy Node.js or Docker containers. Runs natively inside Nginx for speed."}
@@ -556,10 +680,10 @@ function WordPressPluginDocPage() {
             </section>
 
             {/* Section: What's New */}
-            <section id="whats-new" className="space-y-6 scroll-mt-28">
+            <section id="whats-new" className="space-y-6 scroll-mt-32 lg:scroll-mt-28">
               <div className="flex items-center gap-2 border-b border-border pb-3">
                 <Sparkles className="h-5 w-5 text-brand-orange" />
-                <h2 className="text-2xl font-extrabold text-foreground">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-foreground">
                   {lang === "bn" ? `নতুন কী আছে (v${SST_PLUGIN_VERSION})` : `What's New in v${SST_PLUGIN_VERSION}`}
                 </h2>
               </div>
@@ -570,23 +694,23 @@ function WordPressPluginDocPage() {
                   : "The new plugin dashboard tells you straight away whether Facebook and Google are receiving proper data, and what percentage is arriving correctly. The preview below mirrors the real dashboard:"}
               </p>
 
-              <div className="py-2">
+              <div className="-mx-6 overflow-x-clip px-6 py-2">
                 <ServerSideTrackerMockup />
               </div>
 
               <div className="grid sm:grid-cols-2 gap-4">
                 {WHATS_NEW.map((f) => (
-                  <div key={f.en.t} className="rounded-2xl border border-border bg-card p-5 shadow-soft space-y-2">
+                  <div key={f.en.t} className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-soft space-y-2">
                     <div className="h-9 w-9 rounded-xl bg-brand-orange/10 text-brand-orange flex items-center justify-center">
                       <f.icon className="h-5 w-5" />
                     </div>
                     <h3 className="font-bold text-sm text-foreground">{f[lang].t}</h3>
-                    <p className="text-xs text-muted-foreground leading-relaxed">{f[lang].d}</p>
+                    <p className="text-sm sm:text-xs text-muted-foreground leading-relaxed">{f[lang].d}</p>
                   </div>
                 ))}
               </div>
 
-              <div className="rounded-2xl border-2 border-brand-green/30 bg-card p-6 shadow-soft space-y-4">
+              <div className="rounded-2xl border-2 border-brand-green/30 bg-card p-4 sm:p-6 shadow-soft space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h3 className="text-base font-bold text-foreground flex items-center gap-2">
                     <FileCode2 className="h-4 w-4 text-brand-green" />
@@ -641,18 +765,18 @@ function WordPressPluginDocPage() {
             </section>
 
             {/* Section 2: GTM Server-Side Setup */}
-            <section id="gtm-setup" className="space-y-6 scroll-mt-28">
+            <section id="gtm-setup" className="space-y-6 scroll-mt-32 lg:scroll-mt-28">
               <div className="flex items-center gap-2 border-b border-border pb-3">
                 <Layers className="h-5 w-5 text-brand-orange" />
-                <h2 className="text-2xl font-extrabold text-foreground">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-foreground">
                   {lang === "bn" ? "১. Google Tag Manager (GTM) ও GA4 ট্র্যাকিং সেটআপ" : "1. Google Tag Manager (GTM) & GA4 Tracking Setup"}
                 </h2>
               </div>
 
               {/* Step 1 */}
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-soft space-y-3">
+              <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-soft space-y-3">
                 <div className="flex items-center gap-3">
-                  <span className="h-7 w-7 rounded-full bg-brand-orange/15 text-brand-orange font-bold text-xs flex items-center justify-center">
+                  <span className="h-7 w-7 shrink-0 rounded-full bg-brand-orange/15 text-brand-orange font-bold text-xs flex items-center justify-center">
                     1
                   </span>
                   <h3 className="text-base font-bold text-foreground">
@@ -660,7 +784,7 @@ function WordPressPluginDocPage() {
                   </h3>
                 </div>
 
-                <div className="pl-10 space-y-3 text-xs md:text-sm text-muted-foreground">
+                <div className="sm:pl-10 space-y-3 text-sm text-muted-foreground">
                   <ol className="list-decimal pl-4 space-y-2">
                     <li>{lang === "bn" ? "WordPress ড্যাশবোর্ডে লগইন করুন।" : "Log in to your WordPress Admin dashboard."}</li>
                     <li>
@@ -703,9 +827,9 @@ function WordPressPluginDocPage() {
               </div>
 
               {/* Step 2 */}
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-soft space-y-4">
+              <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-soft space-y-4">
                 <div className="flex items-center gap-3">
-                  <span className="h-7 w-7 rounded-full bg-brand-green/15 text-brand-green font-bold text-xs flex items-center justify-center">
+                  <span className="h-7 w-7 shrink-0 rounded-full bg-brand-green/15 text-brand-green font-bold text-xs flex items-center justify-center">
                     2
                   </span>
                   <h3 className="text-base font-bold text-foreground">
@@ -713,7 +837,7 @@ function WordPressPluginDocPage() {
                   </h3>
                 </div>
 
-                <div className="pl-10 space-y-3 text-xs md:text-sm text-muted-foreground">
+                <div className="sm:pl-10 space-y-3 text-sm text-muted-foreground">
                   <ol className="list-decimal pl-4 space-y-3">
                     <li>
                       {lang === "bn" ? (
@@ -747,11 +871,11 @@ function WordPressPluginDocPage() {
 
                   {/* Copyable Code Box */}
                   <div className="mt-2 rounded-2xl border border-border bg-slate-950 text-slate-100 p-4 space-y-2">
-                    <div className="flex items-center justify-between text-xs text-slate-400">
+                    <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
                       <span>Server Container URL / Transport URL:</span>
                       <button
                         onClick={() => handleCopy("https://yourdomain.com/metrics/", "transport-url")}
-                        className="inline-flex items-center gap-1 text-brand-orange hover:text-brand-orange/80 transition font-medium cursor-pointer"
+                        className="shrink-0 whitespace-nowrap max-sm:-my-2 max-sm:-mr-2 max-sm:min-h-10 max-sm:px-2 inline-flex items-center gap-1 text-brand-orange hover:text-brand-orange/80 transition font-medium cursor-pointer"
                       >
                         {copiedKey === "transport-url" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                         <span>{copiedKey === "transport-url" ? "Copied!" : "Copy"}</span>
@@ -779,9 +903,9 @@ function WordPressPluginDocPage() {
               </div>
 
               {/* Step 3: GA4 ecommerce events */}
-              <div className="rounded-2xl border-2 border-brand-green/30 bg-card p-6 shadow-soft space-y-4">
+              <div className="rounded-2xl border-2 border-brand-green/30 bg-card p-4 sm:p-6 shadow-soft space-y-4">
                 <div className="flex items-center gap-3">
-                  <span className="h-7 w-7 rounded-full bg-brand-orange/15 text-brand-orange font-bold text-xs flex items-center justify-center">
+                  <span className="h-7 w-7 shrink-0 rounded-full bg-brand-orange/15 text-brand-orange font-bold text-xs flex items-center justify-center">
                     3
                   </span>
                   <h3 className="text-base font-bold text-foreground">
@@ -789,7 +913,7 @@ function WordPressPluginDocPage() {
                   </h3>
                 </div>
 
-                <div className="pl-10 space-y-3 text-xs md:text-sm text-muted-foreground">
+                <div className="sm:pl-10 space-y-3 text-sm text-muted-foreground">
                   <p>
                     {lang === "bn"
                       ? "WooCommerce সক্রিয় থাকলে প্লাগইন নিজে থেকেই নিচের ইভেন্টগুলো GA4 ফরম্যাটে dataLayer-এ পুশ করে। GTM-এ একবার ট্যাগ বানালেই GA4-এ ইকমার্স রিপোর্ট চালু হয়ে যাবে:"
@@ -814,11 +938,11 @@ function WordPressPluginDocPage() {
                   </ol>
 
                   <div className="rounded-2xl border border-border bg-slate-950 text-slate-100 p-4 space-y-2">
-                    <div className="flex items-center justify-between text-xs text-slate-400">
+                    <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
                       <span>Event name (regex):</span>
                       <button
                         onClick={() => handleCopy(GA4_EVENT_REGEX, "ga4-regex")}
-                        className="inline-flex items-center gap-1 text-brand-orange hover:text-brand-orange/80 transition font-medium cursor-pointer"
+                        className="shrink-0 whitespace-nowrap max-sm:-my-2 max-sm:-mr-2 max-sm:min-h-10 max-sm:px-2 inline-flex items-center gap-1 text-brand-orange hover:text-brand-orange/80 transition font-medium cursor-pointer"
                       >
                         {copiedKey === "ga4-regex" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                         <span>{copiedKey === "ga4-regex" ? "Copied!" : "Copy"}</span>
@@ -869,10 +993,10 @@ function WordPressPluginDocPage() {
             </section>
 
             {/* Section 3: Facebook CAPI Setup */}
-            <section id="capi-setup" className="space-y-6 scroll-mt-28">
+            <section id="capi-setup" className="space-y-6 scroll-mt-32 lg:scroll-mt-28">
               <div className="flex items-center gap-2 border-b border-border pb-3">
                 <Share2 className="h-5 w-5 text-brand-orange" />
-                <h2 className="text-2xl font-extrabold text-foreground">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-foreground">
                   {lang === "bn"
                     ? "২. Facebook Conversions API (CAPI) ট্র্যাকিং সেটআপ"
                     : "2. Facebook Conversions API (CAPI) Tracking Setup"}
@@ -886,8 +1010,8 @@ function WordPressPluginDocPage() {
               </p>
 
               {/* Method A */}
-              <div id="method-a" className="rounded-2xl border border-border bg-card p-6 shadow-soft space-y-4 scroll-mt-28">
-                <div className="flex items-start justify-between gap-3">
+              <div id="method-a" className="rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-soft space-y-4 scroll-mt-32 lg:scroll-mt-28">
+                <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between">
                   <div>
                     <span className="text-xs font-bold uppercase tracking-wider text-brand-orange bg-brand-orange/10 px-3 py-1 rounded-full">
                       {lang === "bn" ? "পদ্ধতি A" : "Method A"}
@@ -903,13 +1027,13 @@ function WordPressPluginDocPage() {
                   </span>
                 </div>
 
-                <p className="text-xs md:text-sm text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                   {lang === "bn"
                     ? "আপনি যদি ইতিমধ্যে উপরে বর্ণিত GTM মেথডটি সেট করে থাকেন:"
                     : "If you have already configured the GTM Transport URL method above:"}
                 </p>
 
-                <ol className="list-decimal pl-5 space-y-2.5 text-xs md:text-sm text-muted-foreground">
+                <ol className="list-decimal pl-5 space-y-2.5 text-sm text-muted-foreground">
                   <li>
                     {lang === "bn"
                       ? "আপনার Server GTM কন্টেইনারে প্রবেশ করুন।"
@@ -934,8 +1058,8 @@ function WordPressPluginDocPage() {
               </div>
 
               {/* Method B */}
-              <div id="method-b" className="rounded-2xl border-2 border-brand-green/30 bg-card p-6 shadow-soft space-y-4 scroll-mt-28">
-                <div className="flex items-start justify-between gap-3">
+              <div id="method-b" className="rounded-2xl border-2 border-brand-green/30 bg-card p-4 sm:p-6 shadow-soft space-y-4 scroll-mt-32 lg:scroll-mt-28">
+                <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between">
                   <div>
                     <span className="text-xs font-bold uppercase tracking-wider text-brand-green bg-brand-green/10 px-3 py-1 rounded-full">
                       {lang === "bn" ? "পদ্ধতি B" : "Method B"}
@@ -951,13 +1075,13 @@ function WordPressPluginDocPage() {
                   </span>
                 </div>
 
-                <p className="text-xs md:text-sm text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                   {lang === "bn"
                     ? "GTM ছাড়া সরাসরি প্লাগইন দিয়ে সহজে ট্র্যাকিং করতে:"
                     : "To track directly via plugin without needing a separate Server GTM container:"}
                 </p>
 
-                <ol className="list-decimal pl-5 space-y-2.5 text-xs md:text-sm text-muted-foreground">
+                <ol className="list-decimal pl-5 space-y-2.5 text-sm text-muted-foreground">
                   <li>
                     {lang === "bn"
                       ? <>WordPress ড্যাশবোর্ড থেকে <strong>Carrothost Server-Side Tracker</strong> (বা PixelYourSite) প্লাগইনটি ওপেন করুন।</>
@@ -1001,10 +1125,10 @@ function WordPressPluginDocPage() {
             </section>
 
             {/* Section 4: Diagnostics & Testing */}
-            <section id="diagnostics" className="space-y-6 scroll-mt-28">
+            <section id="diagnostics" className="space-y-6 scroll-mt-32 lg:scroll-mt-28">
               <div className="flex items-center gap-2 border-b border-border pb-3">
                 <Activity className="h-5 w-5 text-brand-orange" />
-                <h2 className="text-2xl font-extrabold text-foreground">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-foreground">
                   {lang === "bn" ? "৩. ড্যাশবোর্ড ও ভেরিফিকেশন" : "3. Dashboard & Verification"}
                 </h2>
               </div>
@@ -1016,24 +1140,24 @@ function WordPressPluginDocPage() {
               </p>
 
               <div className="grid sm:grid-cols-2 gap-4">
-                <div className="rounded-2xl border border-border bg-card p-5 shadow-soft space-y-2.5">
+                <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-soft space-y-2.5">
                   <div className="flex items-center gap-2 text-brand-green font-bold text-sm">
                     <CheckCircle2 className="h-4.5 w-4.5" />
                     <span>Google Analytics 4 (GA4)</span>
                   </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
+                  <p className="text-sm sm:text-xs text-muted-foreground leading-relaxed">
                     {lang === "bn"
                       ? "Google Analytics 4 ড্যাশবোর্ডে গিয়ে Realtime Overview চেক করুন। আপনার ওয়েবসাইটের লাইভ ভিজিটর ও পেজভিউ ফার্স্ট-পার্টি প্রক্সি দিয়ে আসছে কি না লক্ষ্য করুন।"
                       : "Check GA4 Realtime Overview. Verify that active users and pageviews are flowing through your first-party proxy without adblocker interference."}
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-border bg-card p-5 shadow-soft space-y-2.5">
+                <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-soft space-y-2.5">
                   <div className="flex items-center gap-2 text-brand-green font-bold text-sm">
                     <CheckCircle2 className="h-4.5 w-4.5" />
                     <span>Meta Events Manager</span>
                   </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
+                  <p className="text-sm sm:text-xs text-muted-foreground leading-relaxed">
                     {lang === "bn"
                       ? "Meta Events Manager > Test Events ট্যাবে গিয়ে ব্রাউজারে একটি টেস্ট প্রোডাক্ট ভিউ বা অর্ডার করুন এবং সার্ভার ইভেন্ট (`Server`) রিসিভ হচ্ছে কি না পরীক্ষা করুন।"
                       : "In Meta Events Manager > Test Events tab, place a test order on your store and verify that the event source shows as 'Server' with high match quality."}
@@ -1042,7 +1166,7 @@ function WordPressPluginDocPage() {
               </div>
 
               {/* Dashboard guide */}
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-soft space-y-4">
+              <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-soft space-y-4">
                 <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                   <Gauge className="h-4 w-4 text-brand-green" />
                   {lang === "bn" ? "ড্যাশবোর্ডের সংখ্যাগুলো কীভাবে পড়বেন" : "How to read the dashboard"}
@@ -1051,7 +1175,7 @@ function WordPressPluginDocPage() {
                   {DASHBOARD_GUIDE.map((g) => (
                     <div key={g.en.t} className="rounded-xl border border-border bg-secondary/40 p-4 space-y-1">
                       <span className="text-xs font-bold text-foreground">{g[lang].t}</span>
-                      <p className="text-xs text-muted-foreground leading-relaxed">{g[lang].d}</p>
+                      <p className="text-sm sm:text-xs text-muted-foreground leading-relaxed">{g[lang].d}</p>
                     </div>
                   ))}
                 </div>
@@ -1063,7 +1187,7 @@ function WordPressPluginDocPage() {
               </div>
 
               {/* Plugin Test Ping Box */}
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-soft space-y-4">
+              <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-soft space-y-4">
                 <div className="space-y-1">
                   <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                     <Zap className="h-4 w-4 text-brand-green" />
@@ -1077,13 +1201,13 @@ function WordPressPluginDocPage() {
                 </div>
 
                 <div className="rounded-xl border border-border bg-secondary/50 p-4 space-y-2 text-xs font-mono">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                     <span className="text-foreground">Google Nginx Proxy (/metrics/):</span>
                     <span className="font-bold text-brand-green flex items-center gap-1">
                       <CheckCircle2 className="h-3.5 w-3.5" /> 200 OK (First-Party Data)
                     </span>
                   </div>
-                  <div className="flex items-center justify-between border-t border-border/60 pt-2">
+                  <div className="flex flex-col gap-1 border-t border-border/60 pt-2 sm:flex-row sm:items-center sm:justify-between">
                     <span className="text-foreground">Meta CAPI Connection:</span>
                     <span className="font-bold text-brand-green flex items-center gap-1">
                       <CheckCircle2 className="h-3.5 w-3.5" /> Connected (200 OK)
@@ -1123,10 +1247,10 @@ function WordPressPluginDocPage() {
             </section>
 
             {/* Section 4: WooCommerce Event Mapping */}
-            <section id="woocommerce-events" className="space-y-5 scroll-mt-28">
+            <section id="woocommerce-events" className="space-y-5 scroll-mt-32 lg:scroll-mt-28">
               <div className="flex items-center gap-2 border-b border-border pb-3">
                 <ShoppingBag className="h-5 w-5 text-brand-orange" />
-                <h2 className="text-2xl font-extrabold text-foreground">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-foreground">
                   {lang === "bn" ? "৪. WooCommerce অটো-ইভেন্ট ম্যাপিং (Meta + GA4)" : "4. WooCommerce Automated Event Mapping (Meta + GA4)"}
                 </h2>
               </div>
@@ -1137,57 +1261,14 @@ function WordPressPluginDocPage() {
                   : "If WooCommerce is active on your site, our plugin automatically hooks into standard e-commerce actions and securely hashes customer data for Meta CAPI:"}
               </p>
 
-              <div className="rounded-2xl border border-border bg-card overflow-x-auto shadow-soft">
-                <table className="w-full min-w-[640px] text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-border bg-secondary/60">
-                      <th className="p-3.5 font-bold text-foreground">{lang === "bn" ? "ইভেন্ট (Meta / GA4)" : "Event (Meta / GA4)"}</th>
-                      <th className="p-3.5 font-bold text-foreground">{lang === "bn" ? "ট্রিগার লোকেশন" : "Trigger Location"}</th>
-                      <th className="p-3.5 font-bold text-foreground">{lang === "bn" ? "পাঠানো ডেটা" : "Payload"}</th>
-                      <th className="p-3.5 font-bold text-foreground">{lang === "bn" ? "কোথায় যায়" : "Sent via"}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border text-muted-foreground">
-                    <tr>
-                      <td className="p-3.5 font-mono font-bold text-brand-green">ViewContent<br /><span className="text-muted-foreground font-normal">view_item</span></td>
-                      <td className="p-3.5">{lang === "bn" ? "সিঙ্গেল প্রোডাক্ট পেজ" : "Single Product Page"}</td>
-                      <td className="p-3.5">content_ids, content_name, content_type, value, currency</td>
-                      <td className="p-3.5">{lang === "bn" ? "Pixel + CAPI (ডিডুপ্লিকেটেড), GA4 dataLayer" : "Pixel + CAPI (deduplicated), GA4 dataLayer"}</td>
-                    </tr>
-                    <tr>
-                      <td className="p-3.5 font-mono font-bold text-brand-orange">AddToCart<br /><span className="text-muted-foreground font-normal">add_to_cart</span></td>
-                      <td className="p-3.5">{lang === "bn" ? "AJAX ও সাধারণ Add to Cart" : "AJAX & standard Add to Cart"}</td>
-                      <td className="p-3.5">content_ids, contents (id, quantity, price), value, currency</td>
-                      <td className="p-3.5">{lang === "bn" ? "Pixel + CAPI (ডিডুপ্লিকেটেড), GA4 dataLayer" : "Pixel + CAPI (deduplicated), GA4 dataLayer"}</td>
-                    </tr>
-                    <tr>
-                      <td className="p-3.5 font-mono font-bold text-foreground">InitiateCheckout<br /><span className="text-muted-foreground font-normal">begin_checkout</span></td>
-                      <td className="p-3.5">{lang === "bn" ? "চেকআউট পেজ" : "Checkout Page"}</td>
-                      <td className="p-3.5">content_ids, contents, num_items, value, currency</td>
-                      <td className="p-3.5">{lang === "bn" ? "Pixel + CAPI (ডিডুপ্লিকেটেড), GA4 dataLayer" : "Pixel + CAPI (deduplicated), GA4 dataLayer"}</td>
-                    </tr>
-                    <tr>
-                      <td className="p-3.5 font-mono font-bold text-primary">Purchase<br /><span className="text-muted-foreground font-normal">purchase</span></td>
-                      <td className="p-3.5">{lang === "bn" ? "থ্যাংক ইউ পেজ + পেমেন্ট সম্পন্ন (processing/completed)" : "Thank-you page + payment complete (processing/completed)"}</td>
-                      <td className="p-3.5">{lang === "bn" ? "order_id, value, currency, contents; হ্যাশড email, phone, নাম, শহর; IP, User-Agent, fbp, fbc" : "order_id, value, currency, contents; hashed email, phone, name, city; IP, User-Agent, fbp, fbc"}</td>
-                      <td className="p-3.5">{lang === "bn" ? "প্রতি অর্ডারে একবার: CAPI সার্ভার থেকে, Pixel ও GA4 ব্রাউজার থেকে" : "Once per order: CAPI from the server, Pixel & GA4 from the browser"}</td>
-                    </tr>
-                    <tr>
-                      <td className="p-3.5 font-mono font-bold text-brand-green">PageView</td>
-                      <td className="p-3.5">{lang === "bn" ? "সব পেজ (ক্যাশড পেজেও)" : "All pages (cache-safe)"}</td>
-                      <td className="p-3.5">{lang === "bn" ? "fbp, fbc, external_id, আসল IP ও User-Agent" : "fbp, fbc, external_id, real IP & User-Agent"}</td>
-                      <td className="p-3.5">{lang === "bn" ? "Pixel + CAPI (ডিডুপ্লিকেটেড)" : "Pixel + CAPI (deduplicated)"}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+              <EventMap lang={lang} />
             </section>
 
             {/* Section: Facebook Catalog Feed */}
-            <section id="catalog-feed" className="space-y-5 scroll-mt-28">
+            <section id="catalog-feed" className="space-y-5 scroll-mt-32 lg:scroll-mt-28">
               <div className="flex items-center gap-2 border-b border-border pb-3">
                 <Rss className="h-5 w-5 text-brand-orange" />
-                <h2 className="text-2xl font-extrabold text-foreground">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-foreground">
                   {lang === "bn" ? "৫. Facebook Catalog Feed (ডায়নামিক প্রোডাক্ট অ্যাড)" : "5. Facebook Catalog Feed (Dynamic Product Ads)"}
                 </h2>
               </div>
@@ -1199,11 +1280,11 @@ function WordPressPluginDocPage() {
               </p>
 
               <div className="rounded-2xl border border-border bg-slate-950 text-slate-100 p-4 space-y-2">
-                <div className="flex items-center justify-between text-xs text-slate-400">
+                <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
                   <span>Scheduled Feed URL:</span>
                   <button
                     onClick={() => handleCopy("https://yourdomain.com/?chnf_feed=facebook", "feed-url")}
-                    className="inline-flex items-center gap-1 text-brand-orange hover:text-brand-orange/80 transition font-medium cursor-pointer"
+                    className="shrink-0 whitespace-nowrap max-sm:-my-2 max-sm:-mr-2 max-sm:min-h-10 max-sm:px-2 inline-flex items-center gap-1 text-brand-orange hover:text-brand-orange/80 transition font-medium cursor-pointer"
                   >
                     {copiedKey === "feed-url" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                     <span>{copiedKey === "feed-url" ? "Copied!" : "Copy"}</span>
@@ -1214,7 +1295,7 @@ function WordPressPluginDocPage() {
                 </div>
               </div>
 
-              <ol className="list-decimal pl-5 space-y-2 text-xs md:text-sm text-muted-foreground">
+              <ol className="list-decimal pl-5 space-y-2 text-sm text-muted-foreground">
                 <li>
                   {lang === "bn" ? (
                     <>Meta <strong>Commerce Manager</strong> &gt; আপনার Catalog &gt; <strong>Data sources</strong> &gt; <strong>Add items</strong> &gt; <strong>Data feed</strong> সিলেক্ট করুন।</>
@@ -1253,10 +1334,10 @@ function WordPressPluginDocPage() {
             </section>
 
             {/* Section 5: Cloudflare WAF & Bot Fight Mode Bypass */}
-            <section id="cloudflare-waf" className="space-y-6 scroll-mt-28">
+            <section id="cloudflare-waf" className="space-y-6 scroll-mt-32 lg:scroll-mt-28">
               <div className="flex items-center gap-2 border-b border-border pb-3">
                 <Cloud className="h-5 w-5 text-brand-orange" />
-                <h2 className="text-2xl font-extrabold text-foreground">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-foreground">
                   {lang === "bn"
                     ? "৬. Cloudflare WAF ও Bot Fight Mode বাইপাস সেটআপ"
                     : "6. Cloudflare WAF & Bot Fight Mode Bypass Setup"}
@@ -1264,7 +1345,7 @@ function WordPressPluginDocPage() {
               </div>
 
               {/* Notice / Explanation Box */}
-              <div className="rounded-2xl border-2 border-amber-500/30 bg-amber-500/5 p-6 shadow-soft space-y-3">
+              <div className="rounded-2xl border-2 border-amber-500/30 bg-amber-500/5 p-4 sm:p-6 shadow-soft space-y-3">
                 <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-bold text-sm">
                   <ShieldAlert className="h-5 w-5 shrink-0" />
                   <span>
@@ -1273,7 +1354,7 @@ function WordPressPluginDocPage() {
                       : "Why is this WAF Bypass Rule Required?"}
                   </span>
                 </div>
-                <p className="text-xs md:text-sm text-muted-foreground leading-relaxed">
+                <p className="text-sm text-muted-foreground leading-relaxed">
                   {lang === "bn" ? (
                     <>
                       আপনার ওয়েবসাইট যদি <strong>Cloudflare</strong> দিয়ে পরিচালিত হয় (যেমন: <em>enagor.com</em> বা ক্লাউডফ্লেয়ার যুক্ত যেকোনো সাইট), তবে Cloudflare-এর <strong>Bot Fight Mode</strong>, <strong>Managed WAF</strong> বা <strong>Turnstile Challenge</strong> আপনার প্লাগইন টেস্ট রিকোয়েস্ট বা লোকাল টার্মিনালকে বট হিসেবে শনাক্ত করে ব্লক (Cloudflare Turnstile Challenge / 403 Forbidden) দিতে পারে।
@@ -1291,9 +1372,9 @@ function WordPressPluginDocPage() {
               </div>
 
               {/* Step 1: Open Cloudflare & Navigate to WAF */}
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-soft space-y-3">
+              <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-soft space-y-3">
                 <div className="flex items-center gap-3">
-                  <span className="h-7 w-7 rounded-full bg-brand-orange/15 text-brand-orange font-bold text-xs flex items-center justify-center">
+                  <span className="h-7 w-7 shrink-0 rounded-full bg-brand-orange/15 text-brand-orange font-bold text-xs flex items-center justify-center">
                     1
                   </span>
                   <h3 className="text-base font-bold text-foreground">
@@ -1303,7 +1384,7 @@ function WordPressPluginDocPage() {
                   </h3>
                 </div>
 
-                <div className="pl-10 space-y-2 text-xs md:text-sm text-muted-foreground">
+                <div className="sm:pl-10 space-y-2 text-sm text-muted-foreground">
                   <ol className="list-decimal pl-4 space-y-2">
                     <li>
                       {lang === "bn" ? (
@@ -1341,9 +1422,9 @@ function WordPressPluginDocPage() {
               </div>
 
               {/* Step 2: Configure Rule Conditions */}
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-soft space-y-4">
+              <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-soft space-y-4">
                 <div className="flex items-center gap-3">
-                  <span className="h-7 w-7 rounded-full bg-brand-green/15 text-brand-green font-bold text-xs flex items-center justify-center">
+                  <span className="h-7 w-7 shrink-0 rounded-full bg-brand-green/15 text-brand-green font-bold text-xs flex items-center justify-center">
                     2
                   </span>
                   <h3 className="text-base font-bold text-foreground">
@@ -1353,7 +1434,7 @@ function WordPressPluginDocPage() {
                   </h3>
                 </div>
 
-                <div className="pl-10 space-y-3 text-xs md:text-sm text-muted-foreground">
+                <div className="sm:pl-10 space-y-3 text-sm text-muted-foreground">
                   <p>
                     {lang === "bn"
                       ? "রুল তৈরির ফর্মে নিচের ফিল্ডগুলো হুবহু সেট করুন:"
@@ -1367,7 +1448,7 @@ function WordPressPluginDocPage() {
                         <span className="text-brand-orange font-bold">Bypass GTM Proxy</span>
                         <button
                           onClick={() => handleCopy("Bypass GTM Proxy", "rule-name")}
-                          className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer font-sans"
+                          className="shrink-0 whitespace-nowrap max-sm:-my-2 max-sm:-mr-2 max-sm:min-h-10 max-sm:px-2 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer font-sans"
                         >
                           {copiedKey === "rule-name" ? <Check className="h-3 w-3 text-brand-green" /> : <Copy className="h-3 w-3" />}
                           <span>{copiedKey === "rule-name" ? "Copied" : "Copy"}</span>
@@ -1391,7 +1472,7 @@ function WordPressPluginDocPage() {
                         <span className="text-brand-green font-bold">/metrics/</span>
                         <button
                           onClick={() => handleCopy("/metrics/", "rule-value")}
-                          className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer font-sans"
+                          className="shrink-0 whitespace-nowrap max-sm:-my-2 max-sm:-mr-2 max-sm:min-h-10 max-sm:px-2 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer font-sans"
                         >
                           {copiedKey === "rule-value" ? <Check className="h-3 w-3 text-brand-green" /> : <Copy className="h-3 w-3" />}
                           <span>{copiedKey === "rule-value" ? "Copied" : "Copy"}</span>
@@ -1402,11 +1483,11 @@ function WordPressPluginDocPage() {
 
                   {/* Expression Preview */}
                   <div className="rounded-xl border border-border bg-slate-950 text-slate-100 p-3.5 space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <div className="flex items-center justify-between gap-3 text-[11px] text-slate-400">
                       <span>{lang === "bn" ? "Cloudflare Expression Preview (এক্সপ্রেশন ভিউ):" : "Cloudflare Expression Preview:"}</span>
                       <button
                         onClick={() => handleCopy('(http.request.uri.path starts_with "/metrics/")', "cf-expr")}
-                        className="inline-flex items-center gap-1 text-brand-orange hover:text-brand-orange/80 transition font-medium cursor-pointer"
+                        className="shrink-0 whitespace-nowrap max-sm:-my-2 max-sm:-mr-2 max-sm:min-h-10 max-sm:px-2 inline-flex items-center gap-1 text-brand-orange hover:text-brand-orange/80 transition font-medium cursor-pointer"
                       >
                         {copiedKey === "cf-expr" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                         <span>{copiedKey === "cf-expr" ? "Copied!" : "Copy Expression"}</span>
@@ -1420,9 +1501,9 @@ function WordPressPluginDocPage() {
               </div>
 
               {/* Step 3: Action & Skip Settings */}
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-soft space-y-4">
+              <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-soft space-y-4">
                 <div className="flex items-center gap-3">
-                  <span className="h-7 w-7 rounded-full bg-brand-orange/15 text-brand-orange font-bold text-xs flex items-center justify-center">
+                  <span className="h-7 w-7 shrink-0 rounded-full bg-brand-orange/15 text-brand-orange font-bold text-xs flex items-center justify-center">
                     3
                   </span>
                   <h3 className="text-base font-bold text-foreground">
@@ -1432,7 +1513,7 @@ function WordPressPluginDocPage() {
                   </h3>
                 </div>
 
-                <div className="pl-10 space-y-3 text-xs md:text-sm text-muted-foreground">
+                <div className="sm:pl-10 space-y-3 text-sm text-muted-foreground">
                   <p>
                     {lang === "bn" ? (
                       <>
@@ -1449,7 +1530,7 @@ function WordPressPluginDocPage() {
                     <div className="flex items-start gap-3 rounded-xl border border-brand-green/30 bg-brand-green/5 p-3.5">
                       <CheckCircle2 className="h-5 w-5 text-brand-green shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-foreground text-xs md:text-sm font-bold block">
+                        <strong className="text-foreground text-sm font-bold block">
                           ☑️ All remaining custom rules
                         </strong>
                         <span className="text-[11px] text-muted-foreground">
@@ -1463,7 +1544,7 @@ function WordPressPluginDocPage() {
                     <div className="flex items-start gap-3 rounded-xl border border-brand-green/30 bg-brand-green/5 p-3.5">
                       <CheckCircle2 className="h-5 w-5 text-brand-green shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-foreground text-xs md:text-sm font-bold block">
+                        <strong className="text-foreground text-sm font-bold block">
                           ☑️ WAF Managed Rules
                         </strong>
                         <span className="text-[11px] text-muted-foreground">
@@ -1477,7 +1558,7 @@ function WordPressPluginDocPage() {
                     <div className="flex items-start gap-3 rounded-xl border border-brand-green/30 bg-brand-green/5 p-3.5">
                       <CheckCircle2 className="h-5 w-5 text-brand-green shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-foreground text-xs md:text-sm font-bold block">
+                        <strong className="text-foreground text-sm font-bold block">
                           ☑️ Super Bot Fight Mode / Bot Management
                         </strong>
                         <span className="text-[11px] text-muted-foreground">
@@ -1492,9 +1573,9 @@ function WordPressPluginDocPage() {
               </div>
 
               {/* Step 4: Deploy & Verify */}
-              <div className="rounded-2xl border-2 border-brand-green/30 bg-card p-6 shadow-soft space-y-4">
+              <div className="rounded-2xl border-2 border-brand-green/30 bg-card p-4 sm:p-6 shadow-soft space-y-4">
                 <div className="flex items-center gap-3">
-                  <span className="h-7 w-7 rounded-full bg-brand-green/15 text-brand-green font-bold text-xs flex items-center justify-center">
+                  <span className="h-7 w-7 shrink-0 rounded-full bg-brand-green/15 text-brand-green font-bold text-xs flex items-center justify-center">
                     4
                   </span>
                   <h3 className="text-base font-bold text-foreground">
@@ -1504,7 +1585,7 @@ function WordPressPluginDocPage() {
                   </h3>
                 </div>
 
-                <div className="pl-10 space-y-3 text-xs md:text-sm text-muted-foreground">
+                <div className="sm:pl-10 space-y-3 text-sm text-muted-foreground">
                   <ol className="list-decimal pl-4 space-y-2">
                     <li>
                       {lang === "bn" ? (
@@ -1542,10 +1623,10 @@ function WordPressPluginDocPage() {
             </section>
 
             {/* Section 6: FAQ */}
-            <section id="troubleshooting" className="space-y-5 scroll-mt-28">
+            <section id="troubleshooting" className="space-y-5 scroll-mt-32 lg:scroll-mt-28">
               <div className="flex items-center gap-2 border-b border-border pb-3">
                 <HelpCircle className="h-5 w-5 text-brand-orange" />
-                <h2 className="text-2xl font-extrabold text-foreground">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-foreground">
                   {lang === "bn" ? "৭. সাধারণ প্রশ্নোত্তর (FAQ)" : "7. Frequently Asked Questions (FAQ)"}
                 </h2>
               </div>
@@ -1629,12 +1710,12 @@ function WordPressPluginDocPage() {
                       },
                     ]
                 ).map((item) => (
-                  <div key={item.q} className="rounded-2xl border border-border bg-card p-5 shadow-soft">
+                  <div key={item.q} className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-soft">
                     <h4 className="font-bold text-sm text-foreground flex items-start gap-2">
                       <HelpCircle className="h-4 w-4 text-brand-green shrink-0 mt-0.5" />
                       {item.q}
                     </h4>
-                    <p className="mt-2 text-xs md:text-sm text-muted-foreground leading-relaxed pl-6">
+                    <p className="mt-2 text-sm text-muted-foreground leading-relaxed pl-6">
                       {item.a}
                     </p>
                   </div>
@@ -1643,7 +1724,7 @@ function WordPressPluginDocPage() {
             </section>
 
             {/* Bottom Support Banner */}
-            <div className="rounded-2xl bg-gradient-brand p-8 text-primary-foreground shadow-elegant flex flex-col sm:flex-row items-center justify-between gap-6">
+            <div className="rounded-2xl bg-gradient-brand p-6 sm:p-8 text-primary-foreground shadow-elegant flex flex-col sm:flex-row items-center justify-between gap-6">
               <div className="space-y-1 text-center sm:text-left">
                 <h3 className="text-xl font-bold">
                   {lang === "bn" ? "সেটআপে সহায়তা প্রয়োজন?" : "Need Help with Setup?"}
