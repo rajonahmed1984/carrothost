@@ -44,7 +44,7 @@ function TermsOfServicePage() {
               Terms of Service
             </h1>
             <p className="mt-3 text-muted-foreground text-sm md:text-base">
-              Last updated: July 2026. Please read these terms carefully before deploying services
+              Last updated: December 2026. Please read these terms carefully before deploying services
               on CarrotHost.
             </p>
           </div>
@@ -127,9 +127,9 @@ function TermsOfServicePage() {
                 5. Backups and Data Loss
               </h2>
               <p>
-                While CarrotHost implements automated weekly backups for shared hosting and daily
-                snapshot logs for Cloud VPS, these are provided as a courtesy. Clients are
-                solely responsible for maintaining local copies of their web databases and files.
+                While CarrotHost implements automated nightly backups for shared hosting (kept for 7
+                days) and daily snapshot logs for Cloud VPS, these are provided as a courtesy. Clients
+                are solely responsible for maintaining local copies of their web databases and files.
                 CarrotHost is not liable for data loss.
               </p>
             </section>

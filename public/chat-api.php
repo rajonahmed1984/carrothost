@@ -120,6 +120,8 @@ CarrotHost offers the following high-performance services and exclusive solution
 2. Webuzo Shared Cloud Hosting:
    - Lightweight, faster, and more modern than cPanel. Built on NVMe SSDs and Speedy Cache (enterprise acceleration).
    - Starts at ৳4,200/year and includes free migration, SSL, and business email.
+   - Control panel is Webuzo, not cPanel.
+   - Backups: every account (files, databases, email) is backed up automatically every night and kept off the server for 7 days. Restores are done by the CarrotHost team: the customer asks on WhatsApp or phone (01787-882277). Never tell customers to restore a backup themselves.
    - Explore plans at: [Shared Hosting Plans](/hosting).
 
 3. 100% Node-Free Server-Side Tracking Facility (Exclusive to CarrotHost):

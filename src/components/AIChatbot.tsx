@@ -178,7 +178,7 @@ export function AIChatbot() {
     // 4. Backups
     if (text.includes("backup") || text.includes("restore") || text.includes("ব্যাকআপ") || text.includes("রিস্টোর")) {
       return {
-        text: "We provide automated weekly backups for all shared hosting accounts to secure your website data. For VPS nodes, you can schedule custom backups from the dashboard.",
+        text: "Every shared hosting account (files, databases and email) is backed up automatically **every night**, and the last **7 days** are kept off the server. Need an old copy back? Message us on WhatsApp and our team restores it for you. For VPS nodes, you can schedule custom backups from the dashboard.",
         actionLink: { label: "Hosting Plans", url: "/hosting" }
       };
     }
@@ -186,7 +186,7 @@ export function AIChatbot() {
     // 5. Control Panels (cPanel, Webuzo)
     if (text.includes("cpanel") || text.includes("control panel") || text.includes("panel") || text.includes("প্যানেল")) {
       return {
-        text: "Our Shared Hosting plans feature the industry-standard **cPanel** control panel. Our VPS plans offer modern dashboards like Webdock or Webuzo for streamlined server management.",
+        text: "Our Shared Hosting plans use the **Webuzo** control panel. It works like cPanel: manage WordPress, email, files, databases and SSL in one place. Our VPS plans offer modern dashboards like Webdock for streamlined server management.",
         actionLink: { label: "Shared Hosting", url: "/hosting" }
       };
     }
