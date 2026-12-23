@@ -9,3 +9,8 @@ export const PORTAL_LOGIN_URL = `${PORTAL_URL}/login`;
 export function orderDomainUrl(domain: string, action: "register" | "transfer" = "register") {
   return `${PORTAL_URL}/order-domain?${new URLSearchParams({ domain, action }).toString()}`;
 }
+
+/** Direct order link for a hosting plan: the customer signs in (or registers) and lands on that plan. */
+export function orderHostingUrl(plan: "starter" | "standard" | "advanced") {
+  return `${PORTAL_URL}/store/webuzo-hosting/${plan}`;
+}

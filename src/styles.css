@@ -189,3 +189,101 @@
   --shadow-soft: 0 1px 2px oklch(0 0 0 / 0.3);
 }
 
+
+/* ---------- Hosting page: scroll story ---------- */
+
+/* Bangla needs its own face, more line height and no negative tracking (it breaks the top line). */
+.hosting-page {
+  font-family: "Inter", "Anek Bangla", ui-sans-serif, system-ui, sans-serif;
+}
+.hosting-page:lang(bn),
+.hosting-page:lang(bn) :is(h1, h2, h3, h4) {
+  letter-spacing: 0;
+}
+
+@keyframes ch-rise {
+  from {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+}
+@keyframes ch-progress {
+  from {
+    transform: scaleX(0);
+  }
+}
+/* The site window travels from the old host to CarrotHost. */
+@keyframes ch-travel {
+  from {
+    left: 0;
+  }
+}
+/* An attack flies at the shield, hits it and is thrown back. */
+@keyframes ch-attack {
+  0% {
+    opacity: 0;
+    transform: translate(120px, -90px) rotate(20deg);
+  }
+  15% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-160px, -110px) rotate(-160deg);
+  }
+}
+@keyframes ch-shield {
+  0%,
+  45%,
+  100% {
+    transform: scale(1);
+  }
+  55% {
+    transform: scale(1.12);
+  }
+}
+
+.ch-attack {
+  opacity: 0;
+}
+.ch-travel {
+  left: calc(100% - var(--travel-size));
+}
+.ch-progress {
+  transform-origin: left;
+  transform: scaleX(0);
+}
+
+@supports (animation-timeline: view()) {
+  .ch-progress {
+    transform: none;
+    animation: ch-progress linear both;
+    animation-timeline: scroll(root);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ch-attack {
+    animation: ch-attack 1s ease-in-out both;
+  }
+  .ch-shield {
+    animation: ch-shield 1s ease-in-out;
+  }
+  /* Browsers without scroll timelines simply show everything in place. */
+  @supports (animation-timeline: view()) {
+    .ch-rise {
+      animation: ch-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 5% entry 60%;
+    }
+    .ch-travel {
+      animation: ch-travel ease-in-out both;
+      animation-timeline: view();
+      animation-range: entry 80% cover 55%;
+    }
+  }
+}
