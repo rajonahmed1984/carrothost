@@ -34,6 +34,12 @@ import {
   X,
   FileCode2,
   CheckCheck,
+  Bug,
+  Wrench,
+  ShieldAlert,
+  BellRing,
+  HardDriveDownload,
+  MailCheck,
 } from "lucide-react";
 import { useState } from "react";
 import { WebuzoMockup } from "@/components/WebuzoMockup";
@@ -79,6 +85,14 @@ const HOSTING_FAQS = [
   {
     q: "What is Webuzo and how does it compare to cPanel?",
     a: "Webuzo is a lightweight control panel, similar to cPanel but using fewer server resources. It lets you manage files, databases, email and SSL, and includes a 1-click installer for WordPress and 450+ apps.",
+  },
+  {
+    q: "How do you protect my website from hackers and malware?",
+    a: "At the server level, for every plan: a web application firewall with OWASP rules blocks attacks such as SQL injection and XSS, files are scanned for malware the moment they change, and every night WordPress core and WordPress.org plugins are checked against official checksums and repaired if code was injected. Every account is isolated from the others, and the firewall blocks password guessing and port scans.",
+  },
+  {
+    q: "Do you back up my website?",
+    a: "Yes. Every account (files, databases and email) is backed up every night to off-site cloud storage, and the last 7 days are kept. You can restore a file or a database yourself from the control panel, or ask us on WhatsApp to roll the whole site back.",
   },
   {
     q: "Can I pay in BDT using bKash or Nagad?",
@@ -633,8 +647,8 @@ function EverythingIncluded() {
     },
     {
       icon: Cpu,
-      title: "Guaranteed CPU & RAM",
-      desc: "Each plan has its own isolated resources, so a busy neighbour doesn't slow your site during a sale.",
+      title: "Dedicated CPU & RAM Limits",
+      desc: "Each account runs in its own isolated space with its own CPU, RAM and process limits, so a busy neighbour can't take over the server during your sale.",
     },
     {
       icon: Lock,
@@ -643,8 +657,8 @@ function EverythingIncluded() {
     },
     {
       icon: Clock,
-      title: "Daily Backups",
-      desc: "Automatic off-site backups. Restore a file or database in one click.",
+      title: "Daily Off-site Backups",
+      desc: "Your whole account is backed up every night to off-site cloud storage and kept for 7 days. Restore a file or database in one click.",
     },
     {
       icon: Shield,
@@ -692,6 +706,97 @@ function EverythingIncluded() {
   );
 }
 
+/**
+ * Security and reliability features, as they run on the hosting server (earth): ModSecurity with the
+ * OWASP Core Rule Set, maldet + ClamAV realtime scanning, carrot-wp-integrity nightly repair, CSF/lfd,
+ * per-account isolation, carrot-site-monitor, Backuply to Google Drive (7 days) and the hostname
+ * certificate on mail/FTP. Keep these claims in step with the server.
+ */
+function SecurityReliability() {
+  const items = [
+    {
+      icon: ShieldCheck,
+      title: "Web Application Firewall",
+      desc: "OWASP security rules check every request and block SQL injection, XSS, code injection and vulnerability scanners before they reach your site.",
+    },
+    {
+      icon: Bug,
+      title: "Real-time Malware Scanning",
+      desc: "Files are scanned the moment they are uploaded or changed, and every night in full. Webshells and malware droppers are quarantined automatically.",
+    },
+    {
+      icon: Wrench,
+      title: "Automatic WordPress Repair",
+      desc: "Every night WordPress core and WordPress.org plugins are checked against the official checksums. Injected or modified files are restored from clean copies.",
+    },
+    {
+      icon: ShieldAlert,
+      title: "Brute-force & Attack Blocking",
+      desc: "The server firewall blocks password guessing on email, FTP and SSH, port scans and abusive bots, and works correctly with Cloudflare.",
+    },
+    {
+      icon: Layers,
+      title: "Account Isolation",
+      desc: "Every account runs in its own locked-down space. Other customers can't read your files, and risky PHP functions are disabled.",
+    },
+    {
+      icon: BellRing,
+      title: "24/7 Uptime Monitoring",
+      desc: "Every site is checked every 5 minutes, including pages the cache doesn't cover. If something breaks, our team is alerted within 10 minutes.",
+    },
+    {
+      icon: HardDriveDownload,
+      title: "7 Days of Off-site Backups",
+      desc: "Full nightly backups are stored off the server for 7 days, so a hacked or broken site can be rolled back to a clean day.",
+    },
+    {
+      icon: MailCheck,
+      title: "Valid SSL on Email & FTP",
+      desc: "Not just your website: email (IMAP, POP3, SMTP), FTP and your control panel use trusted, auto-renewing certificates, so Outlook and phones show no warnings.",
+    },
+  ];
+
+  return (
+    <section className="py-20 md:py-28 bg-card border-b border-border">
+      <div className="mx-auto max-w-7xl px-6">
+        <div className="text-center max-w-2xl mx-auto">
+          <span className="text-sm font-semibold text-brand-green bg-brand-green/10 px-3.5 py-1 rounded-full">
+            Security & reliability
+          </span>
+          <h2 className="mt-3 text-3xl md:text-4xl font-extrabold tracking-tight">
+            Protected against hackers, watched around the clock
+          </h2>
+          <p className="mt-3 text-muted-foreground">
+            Every plan runs behind the same server-level protection. You don't install a security
+            plugin or pay for a malware cleanup service.
+          </p>
+        </div>
+        <div className="mt-14 grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {items.map((i) => (
+            <div
+              key={i.title}
+              className="group rounded-2xl border border-border bg-background p-6 shadow-soft hover:border-brand-green hover:shadow-elegant transition"
+            >
+              <div className="h-11 w-11 rounded-xl bg-brand-green/10 text-brand-green flex items-center justify-center group-hover:bg-gradient-brand group-hover:text-primary-foreground transition">
+                <i.icon className="h-5 w-5" strokeWidth={1.75} />
+              </div>
+              <h3 className="mt-4 font-bold text-foreground">{i.title}</h3>
+              <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{i.desc}</p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-10 text-center text-sm text-muted-foreground">
+          See the live status and measured uptime of our servers on the{" "}
+          <Link to="/system-status" className="font-semibold text-brand-orange hover:underline">
+            System Status page
+          </Link>
+          .
+        </p>
+      </div>
+    </section>
+  );
+}
+
 function WebuzoFacilities() {
   const [activeTab, setActiveTab] = useState(0);
 
@@ -714,7 +819,7 @@ function WebuzoFacilities() {
       subtitle: "Custom Addresses & Security",
       desc: "Create unlimited professional @yourdomain.com email accounts to communicate with your clients, fully secured with anti-spam filters.",
       points: [
-        "IMAP/SMTP/POP3 support",
+        "IMAP, SMTP & POP3 with valid SSL",
         "Modern Roundcube webmail interface",
         "Email forwarders & autoresponders",
         "Inbound spam assassin protection",
@@ -727,18 +832,18 @@ function WebuzoFacilities() {
       desc: "Create MySQL databases and manage permissions visually. Check statistics, run queries, and optimize tables using a clean interface.",
       points: [
         "One-click phpMyAdmin launch",
-        "Manage DB users and hosts",
-        "Secure remote database access",
+        "Manage DB users and privileges",
+        "Databases included in daily backups",
         "Table optimize & repair tools",
       ],
     },
     {
       icon: Settings,
       title: "Multi-PHP Version Selector",
-      subtitle: "PHP 7.4 to PHP 8.3",
-      desc: "Run legacy projects alongside modern apps. Assign different PHP versions for individual domains and subdomains instantly with a click.",
+      subtitle: "PHP 8.3, 8.4 & 8.5",
+      desc: "Run every site on a current, supported PHP version. Pick PHP 8.3, 8.4 or 8.5 for each domain and subdomain with a click, with OPcache enabled for fast page loads.",
       points: [
-        "Supports PHP 7.4, 8.0, 8.1, 8.2, 8.3",
+        "PHP 8.3, 8.4 and 8.5",
         "Toggle extensions & config limits",
         "Max file upload size controls",
         "Direct php.ini variables editing",
@@ -913,7 +1018,8 @@ function TargetAudience() {
 }
 
 /**
- * Guaranteed resources per plan, as the server enforces them (cgroup limits and PHP-FPM workers).
+ * Resource limits per plan, as the server enforces them (cgroup limits and PHP-FPM workers).
+ * These are per-account caps, not reserved capacity, so the page says "limits", not "guaranteed".
  * Keep in step with /var/webuzo/cgroups and /etc/webuzo-plan-limits.json on the hosting server.
  */
 const PLAN_RESOURCES: Record<
@@ -981,7 +1087,8 @@ function Pricing() {
     "Free WordPress tracking plugin",
     "Speedy Cache & Webuzo panel",
     "Free Auto-SSL",
-    "Daily backups",
+    "Daily off-site backups (7 days)",
+    "Firewall & malware protection",
     "Free migration",
   ];
 
@@ -1135,18 +1242,18 @@ function PlanCapacity() {
             How many visitors can each plan handle?
           </h2>
           <p className="mt-3 text-muted-foreground">
-            Every plan has its own guaranteed CPU, RAM and PHP workers, isolated from other
-            accounts, so a busy neighbour doesn't slow your site down. Pick your site type to see how many
+            Every plan has its own dedicated CPU, RAM and PHP-worker limits, isolated from other
+            accounts, so a busy neighbour can't take over the server. Pick your site type to see how many
             visitors each plan handles at the same time.
           </p>
         </div>
 
-        {/* Guaranteed resources */}
+        {/* Resource limits per account */}
         <div className="mt-12 overflow-x-auto rounded-2xl border border-border bg-background shadow-soft">
           <table className="w-full min-w-[560px] text-sm">
             <thead>
               <tr className="border-b border-border bg-secondary/40 text-left">
-                <th className="px-5 py-3 font-semibold">Guaranteed resources</th>
+                <th className="px-5 py-3 font-semibold">Resources per account</th>
                 {names.map((n) => (
                   <th key={n} className="px-5 py-3 font-bold text-center">
                     {n}
@@ -1389,6 +1496,7 @@ function HostingPage() {
       <StapeComparison />
       <WordPressPluginShowcase />
       <EverythingIncluded />
+      <SecurityReliability />
       <WebuzoFacilities />
       <FAQ />
       <MigrationCTA />

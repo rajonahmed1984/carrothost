@@ -87,6 +87,7 @@ return [
         'cancellation_request' => true,
         'ticket' => true,
         'chat' => true,
+        'server_down' => true,
     ],
 
     // Add Funds limits, in the billing currency. Admin > Settings overrides these.

@@ -133,6 +133,13 @@ Artisan::command('servers:sync-accounts', function (App\Services\ServerAccountSy
     ActivityLog::record('automation.run', context: ['task' => 'server_account_sync', 'count' => $results->where('ok', true)->count()]);
 })->purpose('Read every hosting server\'s accounts and compare them with the panel (only fills in missing usernames)');
 
+Artisan::command('servers:uptime', function (App\Services\ServerUptime $uptime) {
+    $rows = $uptime->checkAll();
+    $this->table(['Server', 'Hostname', 'Result'], array_map(fn ($r) => [
+        $r['server']->name, $r['server']->hostname, ($r['ok'] ? 'up, ' : 'DOWN, ').$r['detail'],
+    ], $rows));
+})->purpose('Check from the panel that every hosting server answers; email the admins when one goes down and when it is back');
+
 Artisan::command('domains:sync', function (App\Services\AutomationService $automation) {
     try {
         $report = $automation->syncDomainsReport();
@@ -227,6 +234,8 @@ Schedule::command('billing:update-usage')->dailyAt('05:00')->withoutOverlapping(
 Schedule::command('registrars:sync-tlds')->dailyAt('03:45');
 Schedule::command('registrars:sync')->dailyAt('04:00');
 Schedule::command('billing:suspend-overdue')->everyMinute()->withoutOverlapping();
+// The outside view of each hosting server (a server cannot report its own outage).
+Schedule::command('servers:uptime')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('billing:enforce-suspensions')->dailyAt('02:15')->withoutOverlapping();
 Schedule::command('clients:sync-status')->dailyAt('02:45');
 Schedule::command('tickets:auto-close')->dailyAt('03:00');

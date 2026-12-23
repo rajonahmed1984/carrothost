@@ -66,6 +66,17 @@ $targets = [
     ]
 ];
 
+// Measured uptime of the Webuzo server (earth): carrot-site-monitor on that server checks every hosted
+// site every 5 minutes and publishes aggregate numbers only (no customer domains) in this file.
+$measured = [];
+$ctx = stream_context_create(['http' => ['timeout' => 3], 'ssl' => ['verify_peer' => true]]);
+$raw = @file_get_contents('https://earth.carrothost.com/carrot-status.json', false, $ctx);
+$earth = $raw ? json_decode($raw, true) : null;
+if (is_array($earth) && isset($earth['uptime_30d']) && is_numeric($earth['uptime_30d'])) {
+    $pct = number_format((float) $earth['uptime_30d'], 2) . '%';
+    $measured = ['webuzo' => $pct, 'nodefree' => $pct];
+}
+
 $results = [];
 $allOnline = true;
 
@@ -89,7 +100,8 @@ foreach ($targets as $t) {
         'online' => $isOnline,
         'latency' => $isOnline ? ($latencyMs . ' ms') : 'Timeout',
         'latencyMs' => $latencyMs,
-        'uptime' => $t['uptime'],
+        'uptime' => $measured[$t['id']] ?? $t['uptime'],
+        'measured' => isset($measured[$t['id']]),
         'icon' => $t['icon']
     ];
 }
@@ -99,5 +111,13 @@ echo json_encode([
     'checkedAt' => date('h:i:s A T'),
     'allOperational' => $allOnline,
     'overallUptime' => '99.98%',
+    'earth' => is_array($earth) ? [
+        'sitesUp' => $earth['sites_up'] ?? null,
+        'sitesTotal' => $earth['sites_total'] ?? null,
+        'uptime24h' => $earth['uptime_24h'] ?? null,
+        'uptime30d' => $earth['uptime_30d'] ?? null,
+        'monitoringSince' => $earth['monitoring_since'] ?? null,
+        'updated' => $earth['updated'] ?? null,
+    ] : null,
     'servers' => $results
 ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);

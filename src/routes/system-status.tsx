@@ -144,6 +144,8 @@ function SystemStatusPage() {
                   status: remote.online ? "Operational" : "Degraded",
                   latency: remote.latency || s.latency,
                   online: remote.online,
+                  // Measured by the server's own 5-minute site monitor, when the probe could read it.
+                  uptime: remote.measured && remote.uptime ? remote.uptime : s.uptime,
                 };
               }
               return s;

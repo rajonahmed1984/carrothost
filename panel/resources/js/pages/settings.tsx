@@ -41,7 +41,7 @@ type Values = {
     termination_enabled: boolean; terminate_after_days: number; reminder_before_due_days: number; overdue_notice_1: number; overdue_notice_2: number;
     overdue_notice_3: number; domain_reminder_days: string; usage_update_enabled: boolean; domain_sync_enabled: boolean;
     cron_report_enabled: boolean; domain_sync_report_enabled: boolean; report_recipients: string | null;
-    notify_new_order: boolean; notify_invoice_created: boolean; notify_invoice_paid: boolean; notify_order_status: boolean; notify_cancellation_request: boolean; notify_ticket: boolean; notify_chat: boolean;
+    notify_new_order: boolean; notify_invoice_created: boolean; notify_invoice_paid: boolean; notify_order_status: boolean; notify_cancellation_request: boolean; notify_ticket: boolean; notify_chat: boolean; notify_server_down: boolean;
     sms_enabled: boolean; sms_api_url: string | null; sms_customer_id: string | null; sms_whitelisted_ip: string | null;
     sms_invoice_created_enabled: boolean; sms_invoice_paid_enabled: boolean; sms_invoice_reminder_enabled: boolean;
     sms_invoice_created_template: string; sms_invoice_paid_template: string; sms_invoice_reminder_template: string;
@@ -440,6 +440,7 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
                             <Check checked={values.notify_cancellation_request} onChange={set('notify_cancellation_request')} label="Email when a client requests a cancellation" />
                             <Check checked={values.notify_ticket} onChange={set('notify_ticket')} label="Email when a client opens or replies to a ticket" />
                             <Check checked={values.notify_chat} onChange={set('notify_chat')} label="Email when a client starts a chat" />
+                            <Check checked={values.notify_server_down} onChange={set('notify_server_down')} label="Email when a hosting server stops answering (checked every 5 minutes) and when it is back" />
                         </div>
                         <Field label="Send reports and notifications to" hint="Comma separated. Leave blank to send to every admin.">
                             <Input placeholder="admin@example.com, billing@example.com" {...text('report_recipients')} />

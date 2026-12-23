@@ -60,6 +60,7 @@ class SettingController extends Controller
                 'notify_cancellation_request' => (bool) config('billing.admin_notifications.cancellation_request'),
                 'notify_ticket' => (bool) config('billing.admin_notifications.ticket'),
                 'notify_chat' => (bool) config('billing.admin_notifications.chat'),
+                'notify_server_down' => (bool) config('billing.admin_notifications.server_down', true),
                 'domain_allow_register' => (bool) config('billing.domains.allow_register'),
                 'domain_allow_transfer' => (bool) config('billing.domains.allow_transfer'),
                 'domain_allow_own' => (bool) config('billing.domains.allow_own'),
@@ -149,6 +150,7 @@ class SettingController extends Controller
             'notify_cancellation_request' => 'boolean',
             'notify_ticket' => 'boolean',
             'notify_chat' => 'boolean',
+            'notify_server_down' => 'boolean',
             'report_recipients' => ['sometimes', 'nullable', 'string', 'max:500', function ($attribute, $value, $fail) {
                 foreach (\App\Services\AdminReports::parseRecipients($value) as $email) {
                     if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {

@@ -6,11 +6,13 @@ use App\Mail\AdminNotice;
 use App\Models\ChatMessage;
 use App\Models\Invoice;
 use App\Models\Order;
+use App\Models\Server;
 use App\Models\Service;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Support\MailFrom;
 use App\Support\PaymentMethods;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -97,6 +99,54 @@ class AdminNotifier
                 body: $this->clip($reason),
             );
         }, staff: true);
+    }
+
+    /** A hosting server stopped answering the panel's uptime check (servers:uptime, twice in a row). */
+    public function serverDown(Server $server, string $error): void
+    {
+        $this->later('server_down', fn () => new AdminNotice(
+            sender: MailFrom::SUPPORT,
+            subjectLine: "Server down - {$server->name}",
+            heading: 'Server Down',
+            intro: "{$server->name} has not answered the panel's uptime check for about 10 minutes, so every site on it may be offline. You get another email when it answers again.",
+            groups: [['title' => 'Server', 'rows' => [
+                'Name' => $server->name,
+                'Hostname' => $server->hostname,
+                'Last result' => $error,
+                'Checked at' => now()->timezone(config('app.timezone'))->format('d M Y h:i A').' ('.config('app.timezone').')',
+            ]]],
+            items: [],
+            totalLabel: null,
+            total: null,
+            url: url("/admin/servers/{$server->id}"),
+            button: 'View server',
+        ));
+    }
+
+    /** A server that was reported down answers again. */
+    public function serverUp(Server $server, Carbon $downSince): void
+    {
+        $minutes = max(1, (int) $downSince->diffInMinutes(now()));
+        $duration = $minutes < 120 ? "{$minutes} minutes" : intdiv($minutes, 60).' hours '.($minutes % 60).' minutes';
+
+        $this->later('server_down', fn () => new AdminNotice(
+            sender: MailFrom::SUPPORT,
+            subjectLine: "Server back up - {$server->name}",
+            heading: 'Server Back Up',
+            intro: "{$server->name} answers again after about {$duration}.",
+            groups: [['title' => 'Server', 'rows' => [
+                'Name' => $server->name,
+                'Hostname' => $server->hostname,
+                'Down since' => $downSince->copy()->timezone(config('app.timezone'))->format('d M Y h:i A'),
+                'Back at' => now()->timezone(config('app.timezone'))->format('d M Y h:i A'),
+                'Downtime' => $duration,
+            ]]],
+            items: [],
+            totalLabel: null,
+            total: null,
+            url: url("/admin/servers/{$server->id}"),
+            button: 'View server',
+        ));
     }
 
     /** A client opened a ticket, or replied to one ($reply). */

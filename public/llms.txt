@@ -3,7 +3,7 @@
 > CarrotHost provides fast, secure, and affordable domain registration, Webuzo web hosting, BDIX VPS, and Cloud VPS hosting services in Bangladesh with 24/7 local support.
 
 ## Key Services
-- [Shared Webuzo Hosting](https://carrothost.com/hosting): High-performance shared hosting optimized for high traffic e-commerce. Features LiteSpeed, NVMe storage, server-side tracking, and Hourly Auto-Unlock Guard.
+- [Shared Webuzo Hosting](https://carrothost.com/hosting): High-performance shared hosting optimized for high traffic e-commerce. Features Nginx with Speedy Cache, NVMe storage, PHP 8.3/8.4/8.5, server-side tracking, a web application firewall (OWASP rules), real-time malware scanning, nightly WordPress integrity repair, 5-minute uptime monitoring, daily off-site backups kept 7 days, and the hourly Auto-Unlock Guard.
 - [BDIX Cloud VPS](https://carrothost.com/bdix-cloud-vps): Dhaka-based KVM virtual servers connected directly to BDIX, delivering sub-10ms latency for local audiences.
 - [Cloud VPS](https://carrothost.com/cloud-vps): Enterprise Intel Xeon and AMD EPYC hypervisors with full root access, unmetered port, and scalable resources.
 - [Domain Registration](https://carrothost.com/domains): Domain search and registration portal.
