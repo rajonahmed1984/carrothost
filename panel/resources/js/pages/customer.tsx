@@ -16,6 +16,7 @@ import { ClientServicePage, PanelLoginButton } from './client-service';
 import { ClientDomainPage } from './client-domain';
 import { DomainOrderPage } from './domain-order';
 import { RegistrantFields, useRegistrantForm, type RegistrantGaps } from './registrant';
+import { trackOrderPlaced, trackPurchase } from '../track';
 
 type Overview = {
     services: { id: number; domain: string | null; cycle: string; recurring_amount: string; status: string; next_due_date: string | null; product: { name: string } }[];
@@ -890,13 +891,21 @@ const countryName = (code: string) => {
 const isCredit = (item: InvoiceDocumentData['items'][number]) => item.kind === 'other' && /^credit applied$/i.test(item.description);
 const isTax = (item: InvoiceDocumentData['items'][number]) => item.kind === 'other' && /^tax$/i.test(item.description);
 
-function Invoice() {
+/** `track` is off while staff are signed in as the client, so they are not counted as a sale. */
+function Invoice({ track }: { track: boolean }) {
     const { id } = useParams();
+    const placed = !!(useLocation().state as { placed?: boolean } | null)?.placed;
     const pay = useMutation({
         mutationFn: async (gateway: string) => (await api.post<{ redirect_url: string }>(`/client/invoices/${id}/pay`, { gateway })).data,
         onSuccess: ({ redirect_url }) => window.location.assign(redirect_url),
     });
     const query = useQuery({ queryKey: ['client-invoice', id], queryFn: async () => (await api.get<InvoiceDetail>(`/client/invoices/${id}`)).data });
+
+    useEffect(() => {
+        if (!track || !query.data) return;
+        if (placed) trackOrderPlaced(query.data);
+        trackPurchase(query.data);
+    }, [track, placed, query.data]);
 
     if (!query.data) return <QueryState query={query}>{null}</QueryState>;
 
@@ -1131,7 +1140,7 @@ function ProductCard({ product }: { product: StoreProduct }) {
     const needsRegistrant = !!domain && action !== 'own';
     const order = useMutation({
         mutationFn: async () => (await api.post<{ invoice_id: number }>('/client/orders', { product_id: product.id, cycle, domain: domain || null, domain_action: domain ? action : null, epp_code: action === 'transfer' ? epp || null : null, vps_image: osChoices.length ? os : null, contact: needsRegistrant ? registrant.values : null })).data,
-        onSuccess: ({ invoice_id }) => navigate(`/invoices/${invoice_id}`),
+        onSuccess: ({ invoice_id }) => navigate(`/invoices/${invoice_id}`, { state: { placed: true } }),
     });
 
     return (
@@ -1369,7 +1378,7 @@ export function CustomerArea({ profile }: { profile: ClientProfile }) {
                             {can('domains') && <Route path="/domains" element={<MyDomains />} />}
                             {can('domains') && <Route path="/domains/:id" element={<ClientDomainPage canManage={can('managedomains')} />} />}
                             {can('invoices') && <Route path="/invoices" element={<MyInvoices />} />}
-                            {can('invoices') && <Route path="/invoices/:id" element={<Invoice />} />}
+                            {can('invoices') && <Route path="/invoices/:id" element={<Invoice track={!profile.impersonating} />} />}
                             {can('invoices') && <Route path="/add-funds" element={<AddFundsPage />} />}
                             {can('invoices') && <Route path="/credits" element={<CreditHistoryPage />} />}
                             {can('orders') && <Route path="/store/:slug" element={<Store />} />}

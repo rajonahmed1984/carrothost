@@ -7,7 +7,7 @@ import {
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
-import { type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { ScrollToTop } from "../components/ScrollToTop";
@@ -15,6 +15,7 @@ import { ThemeProvider } from "../components/theme-provider";
 import { AIChatbot } from "../components/AIChatbot";
 import { WhatsAppButton } from "../components/WhatsAppButton";
 import { jsonLdScript, organizationSchema, websiteSchema } from "../lib/seo";
+import { trackLinkClicks } from "../lib/track";
 import { NotFound } from "../components/NotFound";
 
 function NotFoundComponent() {
@@ -142,6 +143,7 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  useEffect(() => trackLinkClicks(), []);
 
   return (
     <QueryClientProvider client={queryClient}>

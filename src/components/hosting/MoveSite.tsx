@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Lock, Server, ShoppingBag } from "lucide-react";
 import { WhatsAppIcon } from "@/components/WhatsAppButton";
 import { waLink } from "@/lib/contact";
+import { trackWhatsApp } from "@/lib/track";
 import type { Lang } from "./content";
 
 const COPY = {
@@ -45,6 +46,7 @@ export function MoveSite({ lang }: { lang: Lang }) {
               className="mt-8 max-w-md"
               onSubmit={(e) => {
                 e.preventDefault();
+                trackWhatsApp("Move my site form");
                 window.open(
                   waLink(
                     `Hello CarrotHost, I want to move my website to your hosting for free. My website: ${site.trim()}`,

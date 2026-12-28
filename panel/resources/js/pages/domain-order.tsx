@@ -71,7 +71,7 @@ function DomainOrder({ options }: { options: Options & { currency: string } }) {
     });
     const order = useMutation({
         mutationFn: async () => (await api.post<{ invoice_id: number }>('/client/orders/domain', { name: domain, action, years: action === 'transfer' ? 1 : years, epp_code: action === 'transfer' ? epp || null : null, contact: registrant.values })).data,
-        onSuccess: ({ invoice_id }) => navigate(`/invoices/${invoice_id}`),
+        onSuccess: ({ invoice_id }) => navigate(`/invoices/${invoice_id}`, { state: { placed: true } }),
     });
 
     const sld = label(domain, tld);

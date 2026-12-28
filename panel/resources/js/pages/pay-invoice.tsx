@@ -1,9 +1,11 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { LogIn } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { QueryState } from '../ui';
 import { InvoiceDocument, type InvoiceDocumentData } from './customer';
+import { trackPurchase } from '../track';
 
 /** A pay link path: /pay/ and the invoice's 40-character token. */
 export const isPayLinkPath = (path: string) => /^\/pay\/[A-Za-z0-9]{40}$/.test(path);
@@ -11,6 +13,9 @@ export const isPayLinkPath = (path: string) => /^\/pay\/[A-Za-z0-9]{40}$/.test(p
 /** An invoice's pay link, shared by SMS, email, WhatsApp or Messenger: see and pay it without signing in. */
 export function PayInvoicePage() {
     const { token } = useParams();
+    const [params] = useSearchParams();
+    // Anyone can open the link, staff too: only coming back from the gateway is this customer's payment.
+    const returned = ['success', 'processing'].includes(params.get('payment') ?? '');
     const query = useQuery({
         queryKey: ['pay-link', token],
         queryFn: async () => (await api.get<InvoiceDocumentData>(`/public/invoices/${token}`)).data,
@@ -19,6 +24,9 @@ export function PayInvoicePage() {
         mutationFn: async (gateway: string) => (await api.post<{ redirect_url: string }>(`/public/invoices/${token}/pay`, { gateway })).data,
         onSuccess: ({ redirect_url }) => window.location.assign(redirect_url),
     });
+    useEffect(() => {
+        if (returned && query.data) trackPurchase(query.data);
+    }, [returned, query.data]);
     const notFound = (query.error as { response?: { status?: number } } | null)?.response?.status === 404;
 
     return (
