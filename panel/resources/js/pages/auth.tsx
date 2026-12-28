@@ -3,6 +3,7 @@ import { Mail, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, basePath } from '../api';
+import { dialCode, phoneCountries } from '../countries';
 import { Button, ErrorNote, Field, Input, Logo, Select, useAppConfig, useBranding } from '../ui';
 
 type Audience = 'admin' | 'client';
@@ -25,8 +26,6 @@ const googleErrors: Record<string, string> = {
     google_unverified: 'Your Google email address is not verified.',
     google_closed: 'This account is not active. Please contact support.',
 };
-
-const phoneCountries = [['+880', 'BD +880'], ['+1', 'US +1'], ['+44', 'UK +44'], ['+91', 'IN +91'], ['+92', 'PK +92']];
 
 export const isGuestPath = (path: string) => /^\/(admin\/)?(login(\/otp)?|forgot-password|reset-password\/[^/]+)$|^\/register(\/verify)?$|^\/auth\/sandbox\/google$/.test(path);
 
@@ -283,10 +282,10 @@ function Register() {
     const recaptcha = useRecaptcha('REGISTER');
     const branding = useBranding();
     const currencies = branding.currencies ?? ['BDT', 'USD'];
-    const [form, setForm] = useState({ name: '', company: '', email: '', phone_country: '+880', phone: '', address: '', currency: '', password: '', password_confirmation: '', ...state?.form });
+    const [form, setForm] = useState({ name: '', company: '', email: '', phone_country: 'BD', phone: '', address: '', currency: '', password: '', password_confirmation: '', ...state?.form });
     const set = (field: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [field]: e.target.value });
     const submit = useMutation({
-        mutationFn: () => api.post('/client/register', { ...form, ...recaptcha.field }),
+        mutationFn: () => api.post('/client/register', { ...form, phone_country: dialCode(form.phone_country), ...recaptcha.field }),
         onSuccess: () => navigate(`/register/verify${search}`),
         onError: recaptcha.reset,
     });
@@ -298,7 +297,7 @@ function Register() {
                 <Field label="Full name"><Input required autoComplete="name" maxLength={255} value={form.name} onChange={set('name')} /></Field>
                 <Field label="Company (optional)"><Input autoComplete="organization" maxLength={255} value={form.company ?? ''} onChange={set('company')} /></Field>
                 <div className="sm:col-span-2"><Field label="Email"><Input type="email" required autoComplete="email" maxLength={255} value={form.email} onChange={set('email')} /></Field></div>
-                <Field label="Country code"><Select value={form.phone_country} onChange={set('phone_country')}>{phoneCountries.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</Select></Field>
+                <Field label="Country code"><Select value={form.phone_country} onChange={set('phone_country')}>{phoneCountries.map((c) => <option key={c.iso} value={c.iso}>{c.name} ({c.dial})</option>)}</Select></Field>
                 <Field label="Phone (optional)"><Input type="tel" autoComplete="tel-national" maxLength={24} value={form.phone ?? ''} onChange={set('phone')} /></Field>
                 <Field label="Address (optional)"><Input autoComplete="street-address" maxLength={255} value={form.address ?? ''} onChange={set('address')} /></Field>
                 <Field label="Currency" hint="Your prices and invoices are in this.">

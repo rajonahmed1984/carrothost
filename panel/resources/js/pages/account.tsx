@@ -223,17 +223,14 @@ function DetailsForm({ data }: { data: Profile }) {
 
                     <IconField
                         label="Phone Number"
-                        prefix={
-                            <div className="pointer-events-none absolute left-3 flex items-center gap-1 text-xs text-slate-600 border-r border-slate-200 pr-2">
-                                <span>🇧🇩 +880</span>
-                            </div>
-                        }
+                        icon={Phone}
                     >
                         <input
                             type="tel"
+                            placeholder="+880 1712 345678"
                             value={phone}
                             onChange={(e) => setPhone(e.target.value)}
-                            className="ui-input pl-20 text-xs py-2 rounded-lg"
+                            className="ui-input pl-9 text-xs py-2 rounded-lg"
                         />
                     </IconField>
                 </div>
@@ -440,7 +437,7 @@ export function ContactsPage() {
     const [firstName, setFirstName] = useState('');
     const [lastName, setLastName] = useState('');
     const [email, setEmail] = useState('');
-    const [phone, setPhone] = useState('1812-345678');
+    const [phone, setPhone] = useState('');
     const [company, setCompany] = useState('');
     const [address1, setAddress1] = useState('');
     const [address2, setAddress2] = useState('');
@@ -461,7 +458,7 @@ export function ContactsPage() {
         setFirstName('');
         setLastName('');
         setEmail('');
-        setPhone('1812-345678');
+        setPhone('');
         setCompany('');
         setAddress1('');
         setAddress2('');
@@ -659,17 +656,14 @@ export function ContactsPage() {
                             </IconField>
                             <IconField
                                 label="Phone Number"
-                                prefix={
-                                    <div className="pointer-events-none absolute left-3 flex items-center gap-1 text-xs text-slate-600 border-r border-slate-200 pr-2">
-                                        <span>🇧🇩 +880</span>
-                                    </div>
-                                }
+                                icon={Phone}
                             >
                                 <input
                                     type="tel"
+                                    placeholder="+880 1712 345678"
                                     value={phone}
                                     onChange={(e) => setPhone(e.target.value)}
-                                    className="ui-input pl-20 text-xs py-2 rounded-lg"
+                                    className="ui-input pl-9 text-xs py-2 rounded-lg"
                                 />
                             </IconField>
                         </div>

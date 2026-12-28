@@ -309,6 +309,18 @@ class AuthTest extends TestCase
         $this->getJson('/api/client/register/verify')->assertNotFound();
     }
 
+    public function test_a_foreign_phone_keeps_its_country_code_for_the_registrar(): void
+    {
+        $this->postJson('/api/client/register', $this->registration(['phone_country' => '+92', 'phone' => '0300 1234567']))->assertAccepted();
+        $this->postJson('/api/client/register/verify', ['otp' => $this->lastCode()])->assertCreated();
+        $this->assertSame('+923001234567', Client::sole()->phone);
+
+        foreach (['+923001234567' => ['92', '3001234567'], '+12125550100' => ['1', '2125550100'], '+447911123456' => ['44', '7911123456'], '+971501234567' => ['971', '501234567'], '+8801711000000' => ['880', '1711000000'], '+880.1711-210583' => ['880', '1711210583']] as $saved => $parts) {
+            $contact = \App\Support\DomainContact::defaults(new Client(['phone' => $saved]));
+            $this->assertSame($parts, [$contact['phone_cc'], $contact['phone']]);
+        }
+    }
+
     public function test_registration_code_dies_after_too_many_guesses(): void
     {
         $this->postJson('/api/client/register', $this->registration());

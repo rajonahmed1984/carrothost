@@ -139,6 +139,7 @@ class RegistrationController extends Controller
             return null;
         }
 
-        return str_starts_with($number, '+') ? $number : $country.ltrim($number, '0');
+        // Italian numbers keep their leading zero.
+        return str_starts_with($number, '+') ? $number : $country.($country === '+39' ? $number : ltrim($number, '0'));
     }
 }

@@ -78,6 +78,9 @@ class DomainContact
         return $gaps;
     }
 
+    /** Real calling codes only, so +92300... splits as 92 and 300..., not 923 and 00... */
+    private const CALLING_CODE = '1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\d{3}';
+
     /** The client's profile in the registrar's shape, to check and complete. */
     public static function defaults(Client $client): array
     {
@@ -85,7 +88,7 @@ class DomainContact
         $raw = trim((string) $client->phone);
         $codes = ['BD' => '880', 'IN' => '91', 'PK' => '92', 'AE' => '971', 'SA' => '966', 'US' => '1', 'CA' => '1', 'GB' => '44', 'AU' => '61', 'MY' => '60', 'SG' => '65', 'NP' => '977'];
 
-        if (preg_match('/^\+(\d{1,3})[.\s-]?(.*)$/', $raw, $m)) {
+        if (preg_match('/^\+('.self::CALLING_CODE.')[.\s-]?(.*)$/', $raw, $m)) {
             [$cc, $phone] = [$m[1], $m[2]];
         } else {
             [$cc, $phone] = [$codes[$country] ?? '', $raw];
