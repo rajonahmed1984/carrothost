@@ -1,3 +1,5 @@
+import { basePath } from './api';
+
 type Tracker = (...args: unknown[]) => void;
 type TrackedWindow = Window & { gtag?: Tracker; fbq?: Tracker; dataLayer?: unknown[]; analyticsIds?: { ga4: string; meta: string } };
 type TrackedInvoice = {
@@ -20,6 +22,39 @@ function firstTime(key: string): boolean {
     }
 
     return true;
+}
+
+/** The same rule as App\Support\Analytics: the admin area, and any address that holds a secret. */
+function isPrivate(url: URL): boolean {
+    const path = url.pathname.slice(basePath.length);
+    let address = path + url.search;
+    try {
+        for (let i = 0; i < 4; i++) address = decodeURIComponent(address);
+    } catch {
+        // Nothing left to decode.
+    }
+
+    return /^\/admin(\/|$)/i.test(path) || /reset-password\/|token=|[?&]email=|\/pay\/[A-Za-z0-9]{40}/i.test(address);
+}
+
+/**
+ * Once loaded, both tags report every address the app moves to. A private page is therefore opened
+ * with a full page load, which comes back from the server without them.
+ */
+export function guardPrivatePages() {
+    if (!(window as TrackedWindow).gtag) return;
+
+    for (const method of ['pushState', 'replaceState'] as const) {
+        const original = window.history[method];
+        window.history[method] = function (state, title, url) {
+            const target = new URL(url ?? '', window.location.href);
+            if (target.href !== window.location.href && isPrivate(target)) {
+                window.location[method === 'pushState' ? 'assign' : 'replace'](target.href);
+                return;
+            }
+            original.call(window.history, state, title, url);
+        };
+    }
 }
 
 const isLocal = () => ['localhost', '127.0.0.1'].includes(window.location.hostname);

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\Analytics;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Vite;
@@ -11,7 +12,7 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Browser-side protection on every response: no framing (clickjacking), no MIME sniffing, HTTPS
  * only once seen over HTTPS, and a Content-Security-Policy that lets scripts load only from this
- * site and from Google's reCAPTCHA.
+ * site and from Google's reCAPTCHA, plus GA4 and the Meta Pixel on the pages that report to them.
  */
 class SecurityHeaders
 {
@@ -51,7 +52,7 @@ class SecurityHeaders
 
         $mode = config('security.csp');
         if ($mode !== 'off' && ! $headers->has('Content-Security-Policy')) {
-            $headers->set($mode === 'report-only' ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy', $this->policy($nonce, $this->https($request)));
+            $headers->set($mode === 'report-only' ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy', $this->policy($nonce, $this->https($request), Analytics::mode($request)));
         }
 
         return $response;
@@ -63,20 +64,33 @@ class SecurityHeaders
         return $request->isSecure() || (app()->isProduction() && str_starts_with((string) config('app.url'), 'https://'));
     }
 
-    private function policy(string $nonce, bool $https): string
+    private function policy(string $nonce, bool $https, string $analytics): string
     {
         $google = 'https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://recaptcha.google.com/recaptcha/';
+        // Admin pages and pages with a secret in their address stay closed to both (App\Support\Analytics).
+        // A pay link reports to Meta with an image, which img-src already allows.
+        [$tags, $reports] = match ($analytics) {
+            Analytics::FULL => [
+                ' https://www.googletagmanager.com https://connect.facebook.net',
+                ' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://www.facebook.com',
+            ],
+            Analytics::PAY_LINK => [
+                ' https://www.googletagmanager.com',
+                ' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com',
+            ],
+            default => ['', ''],
+        };
         // The Vite dev server, while it runs on a developer's machine.
         $dev = Vite::isRunningHot() ? ' '.$this->devServer() : '';
 
         return implode('; ', [
             "default-src 'self'",
-            "script-src 'self' 'nonce-{$nonce}' {$google}{$dev}",
+            "script-src 'self' 'nonce-{$nonce}' {$google}{$tags}{$dev}",
             // React sets style attributes, and email previews carry their own inline styles.
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com{$dev}",
             "font-src 'self' data: https://fonts.gstatic.com",
             "img-src 'self' data: blob: https:",
-            "connect-src 'self' https://www.google.com/recaptcha/{$dev}".($dev ? ' '.str_replace('http', 'ws', trim($dev)) : ''),
+            "connect-src 'self' https://www.google.com/recaptcha/{$reports}{$dev}".($dev ? ' '.str_replace('http', 'ws', trim($dev)) : ''),
             "frame-src 'self' {$google}",
             "frame-ancestors 'none'",
             // Payment pages post on to the gateway's own site.

@@ -26,6 +26,7 @@ import { AdminAccountPage, type ClientProfile } from './pages/security';
 import { roleLabels, UsersPage, type StaffRole } from './pages/users';
 import { ChatsPage, TicketDetailPage, TicketsPage } from './pages/support';
 import { Dropdown, LogoIcon, useAppConfig, useBranding } from './ui';
+import { guardPrivatePages } from './track';
 
 type Badges = { awaiting_tickets: number; unread_chat: number; unpaid_invoices: number; overdue_invoices: number };
 type NavItem = { to: string; label: string; badge?: keyof Badges; end?: boolean };
@@ -435,6 +436,8 @@ function MovedTo({ from, to }: { from: string; to: string }) {
 }
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false } } });
+
+guardPrivatePages();
 
 createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>

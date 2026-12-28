@@ -31,7 +31,7 @@
     @if ($analytics === \App\Support\Analytics::FULL)
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id={{ \App\Support\Analytics::GA4_ID }}"></script>
-    <script>
+    <script nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}">
         window.dataLayer = window.dataLayer || [];
         function gtag(){dataLayer.push(arguments);}
         gtag('js', new Date());
@@ -39,7 +39,7 @@
         gtag('config', '{{ \App\Support\Analytics::GA4_ID }}');
     </script>
     <!-- Meta Pixel Code -->
-    <script>
+    <script nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}">
         !function(f,b,e,v,n,t,s)
         {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
         n.callMethod.apply(n,arguments):n.queue.push(arguments)};
@@ -53,7 +53,7 @@
     </script>
     <!-- End Meta Pixel Code -->
     @elseif ($analytics === \App\Support\Analytics::PAY_LINK)
-    <script>window.analyticsIds = { ga4: '{{ \App\Support\Analytics::GA4_ID }}', meta: '{{ \App\Support\Analytics::META_PIXEL_ID }}' };</script>
+    <script nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}">window.analyticsIds = { ga4: '{{ \App\Support\Analytics::GA4_ID }}', meta: '{{ \App\Support\Analytics::META_PIXEL_ID }}' };</script>
     @endif
 </head>
 <body>

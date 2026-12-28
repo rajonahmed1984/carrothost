@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Support\Analytics;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -33,7 +34,9 @@ class AnalyticsTest extends TestCase
     #[DataProvider('secretPages')]
     public function test_a_page_with_a_secret_loads_no_tags(string $url): void
     {
-        $this->get($url)->assertOk()
+        $response = $this->get($url)->assertOk();
+        $this->assertDoesNotMatchRegularExpression('/googletagmanager|google-analytics|facebook/', $response->headers->get('Content-Security-Policy'));
+        $response
             ->assertDontSee('googletagmanager.com')
             ->assertDontSee('facebook')
             ->assertDontSee('analyticsIds')
@@ -42,7 +45,12 @@ class AnalyticsTest extends TestCase
 
     public function test_a_pay_link_only_gives_the_ids_for_a_cleaned_purchase(): void
     {
-        $this->get('/pay/'.Str::random(40).'?payment=success')->assertOk()
+        $response = $this->get('/pay/'.Str::random(40).'?payment=success')->assertOk();
+        $csp = $response->headers->get('Content-Security-Policy');
+        $this->assertStringContainsString('https://www.googletagmanager.com', $csp);
+        $this->assertStringNotContainsString('facebook', $csp);
+        $this->assertInlineScriptsMayRun($response);
+        $response
             ->assertDontSee('googletagmanager.com')
             ->assertDontSee('facebook')
             ->assertSee('analyticsIds')
@@ -53,10 +61,26 @@ class AnalyticsTest extends TestCase
     public function test_ordinary_customer_pages_are_still_tracked(): void
     {
         foreach (['/', '/login', '/register', '/invoices/5?payment=success', '/store/webuzo-hosting/starter', '/order-domain?domain=mytoken.com&action=register', '/login?redirect=%2Fstore%2Fwebuzo-hosting%2Fstarter'] as $url) {
-            $this->get($url)->assertOk()
+            $response = $this->get($url)->assertOk();
+            $csp = $response->headers->get('Content-Security-Policy');
+            $this->assertMatchesRegularExpression('#script-src [^;]*https://www\.googletagmanager\.com https://connect\.facebook\.net#', $csp);
+            $this->assertMatchesRegularExpression('#connect-src [^;]*https://\*\.google-analytics\.com [^;]*https://www\.facebook\.com#', $csp);
+            $this->assertInlineScriptsMayRun($response);
+            $response
                 ->assertSee('googletagmanager.com/gtag/js?id='.Analytics::GA4_ID, false)
                 ->assertSee("fbq('init', '".Analytics::META_PIXEL_ID."')", false)
                 ->assertDontSee('analyticsIds');
+        }
+    }
+
+    /** Every inline script carries the nonce that the response's policy asks for. */
+    private function assertInlineScriptsMayRun(TestResponse $response): void
+    {
+        preg_match("/'nonce-([^']+)'/", $response->headers->get('Content-Security-Policy'), $nonce);
+        preg_match_all('/<script(?![^>]*\bsrc=)[^>]*>/', $response->getContent(), $scripts);
+        $this->assertNotEmpty($scripts[0]);
+        foreach ($scripts[0] as $script) {
+            $this->assertStringContainsString('nonce="'.$nonce[1].'"', $script);
         }
     }
 }
