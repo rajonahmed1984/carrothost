@@ -1,3 +1,4 @@
+@php($analytics = \App\Support\Analytics::mode(request()))
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -8,6 +9,10 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="{{ config('app.name') }}">
+    @if ($analytics !== \App\Support\Analytics::FULL)
+    {{-- The address may hold a secret: the next page is told only where this site is. --}}
+    <meta name="referrer" content="strict-origin">
+    @endif
     <meta name="robots" content="noindex, nofollow">
     <meta name="base-path" content="{{ request()->getBaseUrl() }}">
     <title>{{ config('app.name') }}</title>
@@ -23,14 +28,15 @@
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
     @viteReactRefresh
     @vite(['resources/css/app.css', 'resources/js/app.tsx'])
+    @if ($analytics === \App\Support\Analytics::FULL)
     <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-7XG87P2EWR"></script>
+    <script async src="https://www.googletagmanager.com/gtag/js?id={{ \App\Support\Analytics::GA4_ID }}"></script>
     <script>
         window.dataLayer = window.dataLayer || [];
         function gtag(){dataLayer.push(arguments);}
         gtag('js', new Date());
-        window['ga-disable-G-7XG87P2EWR'] = ['localhost', '127.0.0.1'].includes(location.hostname);
-        gtag('config', 'G-7XG87P2EWR');
+        window['ga-disable-{{ \App\Support\Analytics::GA4_ID }}'] = ['localhost', '127.0.0.1'].includes(location.hostname);
+        gtag('config', '{{ \App\Support\Analytics::GA4_ID }}');
     </script>
     <!-- Meta Pixel Code -->
     <script>
@@ -42,15 +48,20 @@
         t.src=v;s=b.getElementsByTagName(e)[0];
         s.parentNode.insertBefore(t,s)}(window, document,'script',
         'https://connect.facebook.net/en_US/fbevents.js');
-        fbq('init', '495352291510857');
+        fbq('init', '{{ \App\Support\Analytics::META_PIXEL_ID }}');
         fbq('track', 'PageView');
     </script>
     <!-- End Meta Pixel Code -->
+    @elseif ($analytics === \App\Support\Analytics::PAY_LINK)
+    <script>window.analyticsIds = { ga4: '{{ \App\Support\Analytics::GA4_ID }}', meta: '{{ \App\Support\Analytics::META_PIXEL_ID }}' };</script>
+    @endif
 </head>
 <body>
+    @if ($analytics === \App\Support\Analytics::FULL)
     <noscript><img height="1" width="1" style="display:none"
-    src="https://www.facebook.com/tr?id=495352291510857&ev=PageView&noscript=1"
+    src="https://www.facebook.com/tr?id={{ \App\Support\Analytics::META_PIXEL_ID }}&ev=PageView&noscript=1"
     /></noscript>
+    @endif
     <div id="root"></div>
 </body>
 </html>

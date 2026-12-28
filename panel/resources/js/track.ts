@@ -1,5 +1,5 @@
 type Tracker = (...args: unknown[]) => void;
-type TrackedWindow = Window & { gtag?: Tracker; fbq?: Tracker };
+type TrackedWindow = Window & { gtag?: Tracker; fbq?: Tracker; dataLayer?: unknown[]; analyticsIds?: { ga4: string; meta: string } };
 type TrackedInvoice = {
     number: string;
     status: string;
@@ -22,6 +22,35 @@ function firstTime(key: string): boolean {
     return true;
 }
 
+const isLocal = () => ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+/**
+ * A pay link's address is a secret, so its page loads neither tag (App\Support\Analytics). GA4 is started
+ * here with a cleaned address. The Meta Pixel always reports the real one, so its event goes as a plain image request.
+ */
+function startForPayLink(w: TrackedWindow, ids: { ga4: string; meta: string }) {
+    const address = `${window.location.origin}/pay/invoice`;
+    const layer = (w.dataLayer ??= []);
+    // gtag.js only reads `arguments` objects from the layer, not arrays.
+    w.gtag = function () { layer.push(arguments); }; // eslint-disable-line prefer-rest-params
+    w.gtag('js', new Date());
+    w.gtag('config', ids.ga4, { page_location: address, page_referrer: '', send_page_view: false });
+    document.head.append(Object.assign(document.createElement('script'), { async: true, src: `https://www.googletagmanager.com/gtag/js?id=${ids.ga4}` }));
+
+    w.fbq = (_track, event, data, options) => {
+        const { value, currency } = data as { value: number; currency: string };
+        const query = new URLSearchParams({
+            id: ids.meta, ev: String(event), dl: address, 'cd[value]': String(value), 'cd[currency]': currency,
+            eid: (options as { eventID: string }).eventID, noscript: '1',
+        });
+        const browserId = document.cookie.match(/(?:^|; )_fbp=([^;]+)/)?.[1];
+        if (browserId) query.set('fbp', browserId);
+        const image = new Image();
+        image.referrerPolicy = 'no-referrer';
+        image.src = `https://www.facebook.com/tr?${query}`;
+    };
+}
+
 function send(ga: string, meta: string, invoice: TrackedInvoice) {
     // Only what was newly ordered: renewals and upgrades merged into the invoice are not a new sale.
     const lines = invoice.items.filter((i) => i.kind === 'new');
@@ -32,6 +61,7 @@ function send(ga: string, meta: string, invoice: TrackedInvoice) {
     // the customer's domain and the billing dates stay out of the analytics.
     const name = (text: string) => /^(register|transfer) /i.test(text) ? `Domain ${text.split(' ')[0].toLowerCase()}` : text.match(/^.*?\([^)]*\)/)?.[0] ?? 'Service';
     const w = window as TrackedWindow;
+    if (w.analyticsIds && !w.gtag && !isLocal()) startForPayLink(w, w.analyticsIds);
 
     w.gtag?.('event', ga, {
         ...(ga === 'purchase' ? { transaction_id: invoice.number } : {}),
@@ -40,7 +70,7 @@ function send(ga: string, meta: string, invoice: TrackedInvoice) {
         items: lines.map((i) => ({ item_name: name(i.description), price: Number(i.amount), quantity: 1 })),
     });
     // GA4 is switched off on localhost in panel.blade.php; the Meta Pixel has no such switch.
-    if (!['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+    if (!isLocal()) {
         w.fbq?.('track', meta, { value, currency: invoice.currency }, { eventID: `${ga}-${invoice.number}` });
     }
 }
