@@ -73,6 +73,19 @@ class AnalyticsTest extends TestCase
         }
     }
 
+    public function test_ga4_may_send_its_hits(): void
+    {
+        foreach (['/login', '/pay/'.Str::random(40)] as $url) {
+            $csp = $this->get($url)->assertOk()->headers->get('Content-Security-Policy');
+            preg_match('/connect-src ([^;]*)/', $csp, $connect);
+            $sources = explode(' ', $connect[1]);
+            // A wildcard host does not cover the bare domain, so it has to be listed itself.
+            foreach (['https://analytics.google.com', 'https://*.google-analytics.com', 'https://www.google.com/g/collect'] as $source) {
+                $this->assertContains($source, $sources, $url);
+            }
+        }
+    }
+
     /** Every inline script carries the nonce that the response's policy asks for. */
     private function assertInlineScriptsMayRun(TestResponse $response): void
     {

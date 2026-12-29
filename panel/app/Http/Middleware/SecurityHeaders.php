@@ -67,16 +67,18 @@ class SecurityHeaders
     private function policy(string $nonce, bool $https, string $analytics): string
     {
         $google = 'https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://recaptcha.google.com/recaptcha/';
+        // `*.` does not match the bare analytics.google.com, where GA4 sends most hits; www.google.com/g/collect is its fallback.
+        $ga4 = 'https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.google.com/g/collect';
         // Admin pages and pages with a secret in their address stay closed to both (App\Support\Analytics).
         // A pay link reports to Meta with an image, which img-src already allows.
         [$tags, $reports] = match ($analytics) {
             Analytics::FULL => [
                 ' https://www.googletagmanager.com https://connect.facebook.net',
-                ' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://www.facebook.com',
+                " https://www.googletagmanager.com {$ga4} https://www.facebook.com",
             ],
             Analytics::PAY_LINK => [
                 ' https://www.googletagmanager.com',
-                ' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com',
+                " https://www.googletagmanager.com {$ga4}",
             ],
             default => ['', ''],
         };
