@@ -12,4 +12,7 @@
     @if ($button !== '' && $url !== '')
         @include('emails.partials.button', ['url' => $url, 'label' => $button])
     @endif
+    @if ($unsubscribeUrl ?? null)
+        <p style="margin:24px 0 0;text-align:center;font-size:12px;color:#94a3b8;">Do not want greeting emails? <a href="{{ $unsubscribeUrl }}" style="color:#64748b;text-decoration:underline;">Unsubscribe</a></p>
+    @endif
 @endsection

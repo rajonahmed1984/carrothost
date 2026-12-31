@@ -31,6 +31,7 @@ class Client extends Authenticatable
             'login_otp_expires_at' => 'datetime',
             'support_pin_expires_at' => 'datetime',
             'credit_balance' => 'decimal:2',
+            'greetings_opt_out_at' => 'datetime',
         ];
     }
 
@@ -50,6 +51,17 @@ class Client extends Authenticatable
         $code = strtoupper((string) $this->currency);
 
         return in_array($code, Currency::SUPPORTED, true) ? $code : Currency::BASE;
+    }
+
+    /** The key in this client's unsubscribe link. It holds until the account's email changes. */
+    public function greetingToken(): string
+    {
+        return hash_hmac('sha256', "greetings:{$this->id}:".strtolower((string) $this->email), (string) config('app.key'));
+    }
+
+    public function greetingUnsubscribeUrl(): string
+    {
+        return url("greetings/unsubscribe/{$this->id}/{$this->greetingToken()}");
     }
 
     public function credits(): HasMany

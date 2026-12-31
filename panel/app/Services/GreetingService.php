@@ -30,11 +30,11 @@ class GreetingService
     /** The same greeting within this many days needs a second confirmation. */
     public const REPEAT_DAYS = 30;
 
-    /** Who gets it: everyone whose account is open, or only clients with something running. */
+    /** Who gets it: everyone whose account is open, or only clients with something running. Never the unsubscribed. */
     public function audience(string $audience): Builder
     {
         return Client::query()->whereIn('status', $audience === 'active' ? ['active'] : Client::CAN_SIGN_IN)
-            ->whereNotNull('email')->where('email', '!=', '');
+            ->whereNull('greetings_opt_out_at')->whereNotNull('email')->where('email', '!=', '');
     }
 
     public function start(string $template, string $audience = 'all', ?int $userId = null, ?string $autoKey = null): Greeting
@@ -109,6 +109,13 @@ class GreetingService
 
     private function sendOne(Greeting $greeting, GreetingRecipient $recipient): bool
     {
+        // Unsubscribed after this greeting was started (or before a retry).
+        if (Client::whereKey($recipient->client_id)->whereNotNull('greetings_opt_out_at')->exists()) {
+            $recipient->delete();
+
+            return false;
+        }
+
         // Marked before sending: if the process dies here, nobody gets the same greeting twice.
         $claimed = GreetingRecipient::whereKey($recipient->id)->where('status', 'pending')
             ->update(['status' => 'failed', 'error' => 'Interrupted while sending. It may have arrived.']);
@@ -121,10 +128,10 @@ class GreetingService
                 ...CustomerMailer::clientValues($recipient->client),
                 'year' => $greeting->created_at->year,
             ]);
-            Mail::to($recipient->email)->send(new CustomerNotice(
+            Mail::to($recipient->email)->send((new CustomerNotice(
                 sender: MailFrom::SUPPORT, subjectLine: $mail['subject'], heading: '', body: $mail['text'],
                 url: url('/'), button: 'Open client area', richBody: $mail['html'],
-            ));
+            ))->unsubscribe($recipient->client->greetingUnsubscribeUrl()));
         } catch (Throwable $e) {
             $recipient->forceFill(['status' => 'failed', 'error' => mb_strimwidth($e->getMessage(), 0, 480, '...')])->save();
 

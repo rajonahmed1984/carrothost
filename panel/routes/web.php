@@ -10,6 +10,7 @@ use App\Http\Controllers\Client\DomainController as ClientDomainController;
 use App\Http\Controllers\Client\ServiceController as ClientServiceController;
 use App\Http\Controllers\Client\StoreController;
 use App\Http\Controllers\Client\TicketController as ClientTicketController;
+use App\Http\Controllers\GreetingUnsubscribeController;
 use App\Http\Controllers\PaymentCallbackController;
 use App\Http\Controllers\PublicDomainController;
 use App\Http\Controllers\PublicInvoiceController;
@@ -373,6 +374,13 @@ Route::prefix('pay')->middleware('throttle:60,1')->controller(PaymentCallbackCon
     Route::get('bkash/callback', 'bkash');
     Route::post('paypal/ipn', 'paypalIpn');
 });
+
+// The link in greeting emails. Mail apps post to it for their one-click Unsubscribe.
+Route::controller(GreetingUnsubscribeController::class)->prefix('greetings/unsubscribe/{client}/{token}')
+    ->whereNumber('client')->where(['token' => '[a-f0-9]{64}'])->middleware('throttle:120,1')->group(function () {
+        Route::get('/', 'show');
+        Route::post('/', 'update');
+    });
 
 // React handles every other URL.
 Route::view('/{any?}', 'panel')->where('any', '.*');

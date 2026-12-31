@@ -7,3 +7,7 @@
 
 {{ $button }}: {{ $url }}
 @endif
+@if ($unsubscribeUrl ?? null)
+
+Stop greeting emails: {!! $unsubscribeUrl !!}
+@endif

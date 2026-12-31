@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use App\Models\Client;
 use App\Models\Greeting;
 use App\Services\GreetingService;
 use App\Support\EmailTemplates;
@@ -36,6 +37,7 @@ class GreetingController extends Controller
                 'last_sent_at' => isset($last[$key]) ? Carbon::parse($last[$key])->toISOString() : null,
             ])->values(),
             'audiences' => ['all' => $greetings->audience('all')->distinct()->count('email'), 'active' => $greetings->audience('active')->distinct()->count('email')],
+            'unsubscribed' => Client::whereIn('status', Client::CAN_SIGN_IN)->whereNotNull('greetings_opt_out_at')->count(),
             'hour' => GreetingService::HOUR,
             'per_minute' => GreetingService::PER_MINUTE,
             'history' => $history->map(fn (Greeting $g) => [

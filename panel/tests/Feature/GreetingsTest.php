@@ -124,6 +124,51 @@ class GreetingsTest extends TestCase
         $this->postJson('/api/greetings/'.Greeting::sole()->id.'/retry')->assertJsonValidationErrors('greeting');
     }
 
+    public function test_clients_can_unsubscribe_from_greetings_only(): void
+    {
+        Mail::fake();
+        $karim = Client::firstWhere('email', 'karim@example.com');
+        $this->postJson('/api/greetings/greeting_ramadan/send', ['audience' => 'all'])->assertOk();
+        app(GreetingService::class)->sendBatch(1);
+
+        $url = null;
+        Mail::assertSent(CustomerNotice::class, function (CustomerNotice $m) use (&$url) {
+            $url = $m->unsubscribeUrl;
+            $m->assertSeeInHtml($url);
+            $m->assertSeeInText($url);
+
+            return $m->headers()->text['List-Unsubscribe'] === "<{$url}>" && $m->headers()->text['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click';
+        });
+        $this->assertSame($karim->greetingUnsubscribeUrl(), $url);
+
+        // Opening the link (as mail scanners do) changes nothing; the button and one-click do.
+        $this->get($url)->assertOk()->assertSee('Stop greeting emails?')->assertDontSee('<script', false);
+        $this->assertNull($karim->refresh()->greetings_opt_out_at);
+        $this->post($url, ['List-Unsubscribe' => 'One-Click'])->assertOk()->assertSee('You are unsubscribed');
+        $this->assertNotNull($karim->refresh()->greetings_opt_out_at);
+
+        // One who unsubscribes while a greeting is going out does not get it.
+        $rahim = Client::firstWhere('email', 'rahim@example.com');
+        $this->post($rahim->greetingUnsubscribeUrl())->assertOk();
+        $this->artisan('greetings:send');
+        Mail::assertSentCount(1);
+        $this->assertSame('done', Greeting::sole()->status);
+        $this->getJson('/api/greetings')->assertJsonPath('audiences.all', 0)->assertJsonPath('unsubscribed', 2);
+
+        $this->post($url, ['subscribe' => 1])->assertOk()->assertSee('Stop greeting emails?');
+        $this->getJson('/api/greetings')->assertJsonPath('audiences.all', 1);
+
+        $this->get("/greetings/unsubscribe/{$rahim->id}/".$karim->greetingToken())->assertNotFound();
+        $this->post("/greetings/unsubscribe/{$rahim->id}/".str_repeat('a', 64))->assertNotFound();
+    }
+
+    public function test_other_emails_have_no_unsubscribe_link(): void
+    {
+        $mail = new CustomerNotice(sender: 'billing', subjectLine: 'Invoice', heading: '', body: 'Pay', url: 'https://example.com', button: 'Pay', richBody: '<p>Pay</p>');
+        $mail->assertDontSeeInHtml('Unsubscribe');
+        $this->assertSame([], $mail->headers()->text);
+    }
+
     public function test_every_greeting_previews_and_is_admin_only(): void
     {
         foreach (GreetingTemplates::definitions() as $key => $d) {

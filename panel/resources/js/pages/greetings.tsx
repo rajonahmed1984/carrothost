@@ -13,7 +13,7 @@ type Sending = {
     total: number; sent: number; failed: number; automatic: boolean; by: string | null; error: string | null;
 };
 type Audience = 'all' | 'active';
-type Data = { templates: Template[]; audiences: Record<Audience, number>; hour: number; per_minute: number; history: Sending[] };
+type Data = { templates: Template[]; audiences: Record<Audience, number>; unsubscribed: number; hour: number; per_minute: number; history: Sending[] };
 
 const day = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -106,7 +106,7 @@ export function GreetingsPage() {
                                     {text} ({d.audiences[value]})
                                 </label>
                             ))}
-                            <span className="text-xs text-slate-500">Emails go out {d.per_minute} a minute. Automatic ones go to all clients.</span>
+                            <span className="text-xs text-slate-500">Emails go out {d.per_minute} a minute. Automatic ones go to all clients. Every email has an unsubscribe link{d.unsubscribed > 0 && `; ${d.unsubscribed} client(s) have unsubscribed and are left out`}.</span>
                         </div>
                     </Card>
                     <div className="grid items-start gap-4 xl:grid-cols-2">
