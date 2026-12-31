@@ -130,7 +130,7 @@ class GreetingService
             ]);
             Mail::to($recipient->email)->send((new CustomerNotice(
                 sender: MailFrom::SUPPORT, subjectLine: $mail['subject'], heading: '', body: $mail['text'],
-                url: url('/'), button: 'Open client area', richBody: $mail['html'],
+                url: '', button: '', richBody: $mail['html'],
             ))->unsubscribe($recipient->client->greetingUnsubscribeUrl()));
         } catch (Throwable $e) {
             $recipient->forceFill(['status' => 'failed', 'error' => mb_strimwidth($e->getMessage(), 0, 480, '...')])->save();

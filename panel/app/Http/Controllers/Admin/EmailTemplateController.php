@@ -131,7 +131,8 @@ class EmailTemplateController extends Controller
         try {
             Mail::to($data['email'])->send(new CustomerNotice(
                 sender: MailFrom::SUPPORT, subjectLine: $mail['subject'], heading: '', body: $mail['text'],
-                url: url('/'), button: 'Open client area', richBody: $mail['html'],
+                // Greetings go out without the button, so their test does too.
+                url: url('/'), button: isset(GreetingTemplates::definitions()[$key]) ? '' : 'Open client area', richBody: $mail['html'],
             ));
         } catch (Throwable $e) {
             return response()->json(['message' => 'Sending failed: '.$e->getMessage()], 422);

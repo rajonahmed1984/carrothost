@@ -136,6 +136,8 @@ class GreetingsTest extends TestCase
             $url = $m->unsubscribeUrl;
             $m->assertSeeInHtml($url);
             $m->assertSeeInText($url);
+            $m->assertDontSeeInHtml('Open client area');
+            $m->assertDontSeeInText('Open client area');
 
             return $m->headers()->text['List-Unsubscribe'] === "<{$url}>" && $m->headers()->text['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click';
         });
@@ -175,6 +177,9 @@ class GreetingsTest extends TestCase
             $html = $this->postJson("/api/settings/email-templates/{$key}/preview", ['subject' => $d['subject'], 'body' => $d['body']])->assertOk()->json('html');
             $this->assertStringNotContainsString('{$', $html);
         }
+        Mail::fake();
+        $this->postJson('/api/settings/email-templates/greeting_ramadan/test', ['email' => 'me@example.com', 'subject' => 'Hi', 'body' => '<p>Hi</p>'])->assertOk();
+        Mail::assertSent(CustomerNotice::class, fn (CustomerNotice $m) => $m->button === '');
         $this->getJson('/api/greetings')->assertOk()->assertJsonPath('audiences', ['all' => 2, 'active' => 1]);
 
         $support = tap(User::factory()->create(), fn (User $u) => $u->forceFill(['is_admin' => true, 'role' => 'support'])->save());
