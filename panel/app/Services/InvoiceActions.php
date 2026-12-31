@@ -126,7 +126,8 @@ class InvoiceActions
         $invoices = $this->sameClientUnpaid($invoices, 2, 'Merge');
 
         if ($invoices->contains(fn (Invoice $i) => $i->payments()->exists())) {
-            throw ValidationException::withMessages(['invoice_ids' => 'Invoices that are partly paid cannot be merged.']);
+            $partly = $invoices->filter(fn (Invoice $i) => $i->payments()->exists())->map(fn (Invoice $i) => "#{$i->number}")->implode(', ');
+            throw ValidationException::withMessages(['invoice_ids' => "Partly paid invoices cannot be merged: {$partly}. Unselect them and try again."]);
         }
 
         $merged = DB::transaction(function () use ($invoices) {
@@ -188,8 +189,15 @@ class InvoiceActions
 
     private function sameClientUnpaid(Collection $invoices, int $min, string $label): Collection
     {
-        if ($invoices->count() < $min || $invoices->pluck('client_id')->unique()->count() > 1 || $invoices->contains(fn (Invoice $i) => $i->status !== 'unpaid')) {
-            throw ValidationException::withMessages(['invoice_ids' => "{$label} needs at least {$min} unpaid invoices of the same client."]);
+        $settled = $invoices->filter(fn (Invoice $i) => $i->status !== 'unpaid');
+        $problem = match (true) {
+            $settled->isNotEmpty() => ' Not unpaid: '.$settled->map(fn (Invoice $i) => "#{$i->number} ({$i->status})")->implode(', ').'.',
+            $invoices->pluck('client_id')->unique()->count() > 1 => ' The selected invoices belong to different clients.',
+            $invoices->count() < $min => " Only {$invoices->count()} selected.",
+            default => null,
+        };
+        if ($problem) {
+            throw ValidationException::withMessages(['invoice_ids' => "{$label} needs at least {$min} unpaid invoices of the same client.{$problem}"]);
         }
 
         // The new invoice is in the client's currency, so every one bundled must be too.

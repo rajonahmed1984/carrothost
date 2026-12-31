@@ -62,6 +62,12 @@ class Service extends Model
         return $this->hasMany(InvoiceItem::class);
     }
 
+    /** The oldest unpaid invoice billing for this service, named in messages about why something is blocked. */
+    public function unpaidInvoice(): ?Invoice
+    {
+        return Invoice::where('status', 'unpaid')->whereHas('items', fn ($q) => $q->where('service_id', $this->id))->orderBy('due_date')->first();
+    }
+
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);

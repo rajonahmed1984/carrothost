@@ -107,8 +107,8 @@ class ProductController extends Controller
 
     public function destroy(Product $product)
     {
-        if (Service::where('product_id', $product->id)->exists()) {
-            throw ValidationException::withMessages(['product' => 'This product has services. Deactivate it instead.']);
+        if ($count = Service::where('product_id', $product->id)->count()) {
+            throw ValidationException::withMessages(['product' => "{$count} service(s) use {$product->name}, so it cannot be deleted. Deactivate it instead."]);
         }
 
         $product->delete();

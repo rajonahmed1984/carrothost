@@ -153,6 +153,8 @@ const tones: Record<string, string> = {
     not_checked: 'bg-slate-100 text-slate-600',
     paid: 'bg-emerald-100 text-emerald-700',
     done: 'bg-emerald-100 text-emerald-700',
+    sending: 'bg-amber-100 text-amber-800',
+    stopped: 'bg-slate-200 text-slate-700',
     pending: 'bg-amber-100 text-amber-800',
     unpaid: 'bg-amber-100 text-amber-800',
     queued: 'bg-amber-100 text-amber-800',

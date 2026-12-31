@@ -8,6 +8,7 @@ use App\Models\ActivityLog;
 use App\Models\EmailTemplate;
 use App\Support\EmailHtml;
 use App\Support\EmailTemplates;
+use App\Support\GreetingTemplates;
 use App\Support\MailFrom;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
@@ -45,6 +46,8 @@ class EmailTemplateController extends Controller
             'key' => $key,
             ...collect($definition)->only('name', 'description', 'group')->all(),
             'locked' => (bool) ($definition['locked'] ?? false),
+            // Greetings: the yearly date it can go out by itself on; null means only by hand.
+            'greeting' => $definition['group'] === GreetingTemplates::GROUP ? ['date' => $definition['date']] : null,
             ...EmailTemplates::current($key),
             'fields' => [...$definition['fields'], ...EmailTemplates::COMMON_FIELDS],
             'required' => $definition['required'] ?? [],

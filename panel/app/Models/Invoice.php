@@ -57,6 +57,12 @@ class Invoice extends Model
         return ['total' => 'decimal:2', 'due_date' => 'date:Y-m-d', 'paid_at' => 'datetime'];
     }
 
+    /** Why this invoice can no longer be changed, for error messages. */
+    public function lockedReason(): string
+    {
+        return "Invoice #{$this->number} ".($this->status === 'unpaid' ? 'already has a payment on it' : "is {$this->status}");
+    }
+
     public function scopeUnpaidNotOverdue($query)
     {
         return $query->where('status', 'unpaid')

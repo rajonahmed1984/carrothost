@@ -183,7 +183,9 @@ class ServiceController extends Controller
         $service = $request->user('client')->services()->with(['product.group', 'client', 'server'])->findOrFail($id);
 
         if ($service->status !== 'active') {
-            throw ValidationException::withMessages(['service' => 'Only an active service can be upgraded or downgraded.']);
+            $invoice = $service->unpaidInvoice();
+            throw ValidationException::withMessages(['service' => "This service is {$service->status}. Only an active service can be upgraded or downgraded."
+                .($invoice ? " Invoice {$invoice->number} is unpaid." : '')]);
         }
 
         return $service;
@@ -227,7 +229,12 @@ class ServiceController extends Controller
     {
         $service = $request->user('client')->services()->with(['product', 'server'])->findOrFail($id);
 
-        if (! in_array($service->status, ['active', 'suspended'], true) || ! ServiceTools::hasTools($service)) {
+        if (! in_array($service->status, ['active', 'suspended'], true)) {
+            $invoice = $service->unpaidInvoice();
+            throw ValidationException::withMessages(['service' => "This service is {$service->status}, so there is no control panel account to manage."
+                .($invoice ? " Invoice {$invoice->number} is unpaid." : '')]);
+        }
+        if (! ServiceTools::hasTools($service)) {
             throw ValidationException::withMessages(['service' => 'This service has no control panel account to manage yet.']);
         }
         // On a VPS the panel login is the console and the password is the shell user's: the product decides.

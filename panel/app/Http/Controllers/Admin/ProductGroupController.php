@@ -29,8 +29,8 @@ class ProductGroupController extends Controller
 
     public function destroy(ProductGroup $productGroup)
     {
-        if ($productGroup->products()->exists()) {
-            throw ValidationException::withMessages(['group' => 'Move or delete the products in this group first.']);
+        if ($count = $productGroup->products()->count()) {
+            throw ValidationException::withMessages(['group' => "This group still has {$count} product(s). Move or delete them first."]);
         }
 
         $productGroup->delete();

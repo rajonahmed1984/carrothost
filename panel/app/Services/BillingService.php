@@ -187,7 +187,7 @@ class BillingService
             }
 
             if ($locked->status === 'cancelled') {
-                throw ValidationException::withMessages(['invoice' => 'This invoice is cancelled.']);
+                throw ValidationException::withMessages(['invoice' => "Invoice #{$locked->number} is cancelled, so a payment cannot be added to it."]);
             }
 
             $payment = $locked->payments()->create([
@@ -390,8 +390,12 @@ class BillingService
 
     private function activateDomain(Domain $domain): void
     {
-        // Registrar modules are not connected yet, so fulfilment waits on an admin.
-        // The domain stays pending until someone records the registration.
+        // An order accepted before payment may have registered it already.
+        if ($domain->provision_status === 'done') {
+            return;
+        }
+
+        // The domain stays pending until an admin accepts the order or records the registration.
         $domain->update(['provision_status' => 'manual_required']);
     }
 

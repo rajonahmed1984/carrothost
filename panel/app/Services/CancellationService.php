@@ -37,7 +37,7 @@ class CancellationService
     public function request(Service $service, string $type, string $reason): void
     {
         if (! in_array($service->status, self::LIVE, true)) {
-            throw ValidationException::withMessages(['service' => 'This service cannot be cancelled.']);
+            throw ValidationException::withMessages(['service' => "This service is {$service->status}, so there is nothing to cancel."]);
         }
         if ($service->cancellation_requested_at) {
             throw ValidationException::withMessages(['service' => 'A cancellation request for this service is already in.']);

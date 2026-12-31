@@ -296,6 +296,7 @@ Route::prefix('api')->group(function () {
         Route::post('services/{service}/transfer', [Admin\ServiceController::class, 'transfer']);
         Route::post('services/{service}/welcome', [Admin\ServiceController::class, 'welcome'])->middleware('throttle:10,1');
         Route::post('services/{service}/action', [Admin\ServiceController::class, 'action']);
+        Route::post('services/{service}/mark-done', [Admin\ServiceController::class, 'markDone']);
         Route::post('services/{service}/cancellation', [Admin\ServiceController::class, 'cancellation']);
         Route::post('services/{service}/credentials', [Admin\ServiceController::class, 'credentials']);
         Route::get('services/{service}/vps', [Admin\ServiceController::class, 'vps']);
@@ -331,6 +332,12 @@ Route::prefix('api')->group(function () {
             Route::post('{key}/toggle', 'toggle');
             Route::post('{key}/preview', 'preview')->middleware('throttle:60,1,email-template-preview');
             Route::post('{key}/test', 'test')->middleware('throttle:5,1,email-template-test');
+        });
+        Route::controller(Admin\GreetingController::class)->prefix('greetings')->group(function () {
+            Route::get('/', 'index');
+            Route::post('{key}/send', 'send')->middleware('throttle:10,1,greeting-send');
+            Route::post('{greeting}/stop', 'stop')->whereNumber('greeting');
+            Route::post('{greeting}/retry', 'retry')->whereNumber('greeting')->middleware('throttle:10,1,greeting-retry');
         });
         Route::post('settings/test-sms', [Admin\SettingController::class, 'testSms'])->middleware('throttle:5,1');
         Route::get('settings/sms-logs', [Admin\SettingController::class, 'smsLogs']);

@@ -69,6 +69,30 @@ class ServiceToolsTest extends TestCase
         $this->assertSame('active', $service->status);
     }
 
+    public function test_a_failed_setup_can_be_marked_done_without_touching_the_server(): void
+    {
+        Http::fake();
+        $service = $this->service(['status' => 'cancelled', 'remote_id' => 'acme', 'provision_status' => 'failed', 'provision_error' => 'Webuzo said no']);
+
+        $this->postJson("/api/services/{$service->id}/mark-done")->assertOk()
+            ->assertJsonPath('provision_status', 'done')->assertJsonPath('provision_error', null)->assertJsonPath('status', 'cancelled');
+        Http::assertNothingSent();
+        $this->assertDatabaseHas('activity_logs', ['action' => 'service.marked_done']);
+
+        $this->postJson("/api/services/{$service->id}/mark-done")->assertJsonValidationErrors('service');
+        $service->update(['provision_status' => 'running']);
+        $this->postJson("/api/services/{$service->id}/mark-done")->assertJsonValidationErrors('service');
+        $this->assertSame('running', $service->refresh()->provision_status);
+
+        $new = $this->service(['provision_status' => 'failed']);
+        $this->postJson("/api/services/{$new->id}/mark-done")->assertJsonValidationErrors('service');
+        $this->assertSame('failed', $new->refresh()->provision_status, 'An account still to be created keeps its Retry.');
+
+        $support = User::factory()->create();
+        $support->forceFill(['is_admin' => true, 'role' => 'support'])->save();
+        $this->actingAs($support)->postJson("/api/services/{$new->id}/mark-done")->assertForbidden();
+    }
+
     public function test_an_upgrade_order_lists_the_change_and_accepting_applies_it(): void
     {
         $service = $this->service();

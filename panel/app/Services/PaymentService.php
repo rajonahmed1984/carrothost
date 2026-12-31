@@ -66,7 +66,9 @@ class PaymentService
         }
 
         if ($invoice->status !== 'unpaid' || bccomp($balance, '0', 2) <= 0) {
-            throw ValidationException::withMessages(['invoice' => 'This invoice has nothing left to pay.']);
+            throw ValidationException::withMessages(['invoice' => in_array($invoice->status, ['unpaid', 'paid'], true)
+                ? "Invoice {$invoice->number} is already paid. There is nothing left to pay."
+                : "Invoice {$invoice->number} is {$invoice->status}, so it cannot be paid."]);
         }
 
         try {

@@ -313,8 +313,8 @@ class ClientController extends Controller
     /** Closing never touches servers: live services must be dealt with first. */
     public function close(Client $client)
     {
-        if ($client->services()->whereIn('status', ['active', 'suspended'])->exists()) {
-            throw ValidationException::withMessages(['client' => 'Terminate or cancel this client\'s live services first.']);
+        if ($live = $client->services()->whereIn('status', ['active', 'suspended'])->count()) {
+            throw ValidationException::withMessages(['client' => "This client still has {$live} active or suspended service(s). Terminate or cancel them first."]);
         }
 
         $client->update(['status' => 'closed']);
@@ -334,8 +334,15 @@ class ClientController extends Controller
     /** Billing history must survive, so only a client with no records can be deleted. */
     public function destroy(Client $client)
     {
-        if ($client->invoices()->exists() || $client->services()->exists() || $client->domains()->exists() || Order::where('client_id', $client->id)->exists()) {
-            throw ValidationException::withMessages(['client' => 'This client has billing records. Close the account instead.']);
+        $records = array_filter([
+            'invoice(s)' => $client->invoices()->count(),
+            'service(s)' => $client->services()->count(),
+            'domain(s)' => $client->domains()->count(),
+            'order(s)' => Order::where('client_id', $client->id)->count(),
+        ]);
+        if ($records) {
+            $has = collect($records)->map(fn ($count, $what) => "{$count} {$what}")->implode(', ');
+            throw ValidationException::withMessages(['client' => "This client has {$has}, so it cannot be deleted. Close the account instead."]);
         }
 
         $client->delete();

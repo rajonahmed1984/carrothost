@@ -548,15 +548,18 @@ class ServiceController extends Controller
         $action = $request->validate(['action' => 'required|in:create,suspend,unsuspend,terminate'])['action'];
 
         if (in_array($service->provision_status, ['queued', 'running'], true)) {
-            throw ValidationException::withMessages(['action' => 'Another action is already in progress.']);
+            throw ValidationException::withMessages(['action' => 'Another server action is still running for this service. Try again when it finishes.']);
         }
 
         if ($action !== 'create' && ! $service->remote_id) {
-            throw ValidationException::withMessages(['action' => 'This service has no account on a server yet.']);
+            throw ValidationException::withMessages(['action' => "Cannot {$action}: this service has no account on a server yet. Create the account first."]);
         }
 
         if ($action === 'create' && $service->status !== 'active') {
-            throw ValidationException::withMessages(['action' => 'Only an active (paid) service can be provisioned.']);
+            $invoice = $service->unpaidInvoice();
+            throw ValidationException::withMessages(['action' => "This service is {$service->status}, so its account cannot be created."
+                .($invoice ? " Invoice #{$invoice->number} is not paid yet." : '')
+                .($service->status === 'pending' ? ' Accept its order, or set the service to Active first.' : ' Set the service to Active first.')]);
         }
 
         // Suspended here by staff, not for an unpaid bill: the client gets no overdue notice.
@@ -573,6 +576,29 @@ class ServiceController extends Controller
         ActivityLog::record("service.{$action}.requested", $service);
 
         return $service;
+    }
+
+    /**
+     * Clears a Failed or Manual required setup after an admin settled it on the server by hand.
+     * Nothing is sent to the server; the old error is kept in the activity log.
+     */
+    public function markDone(Service $service)
+    {
+        if (! in_array($service->provision_status, ['failed', 'manual_required'], true)) {
+            throw ValidationException::withMessages(['service' => in_array($service->provision_status, ['queued', 'running'], true)
+                ? 'A server action is still running for this service. Wait for it to finish.'
+                : 'The setup of this service is not Failed or Manual required, so there is nothing to mark as done.']);
+        }
+        // Done on a service still to be set up would stop its account from ever being created.
+        if (! $service->remote_id && in_array($service->status, ['pending', 'active'], true)) {
+            throw ValidationException::withMessages(['service' => "This service is {$service->status} but has no account linked. Use Create, or save the username of the account you made by hand first."]);
+        }
+
+        $context = ['was' => $service->provision_status, 'error' => $service->provision_error];
+        $service->update(['provision_status' => 'done', 'provision_error' => null]);
+        ActivityLog::record('service.marked_done', $service, $context);
+
+        return $this->detail($service->refresh());
     }
 
     public function credentials(Service $service)

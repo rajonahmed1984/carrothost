@@ -176,7 +176,9 @@ class DomainController extends Controller
     public function complete(Request $request, Domain $domain)
     {
         if ($domain->provision_status !== 'manual_required') {
-            throw ValidationException::withMessages(['domain' => 'This domain has no fulfilment waiting.']);
+            throw ValidationException::withMessages(['domain' => $domain->provision_status === 'done'
+                ? "{$domain->name} is already done: it was registered, transferred or renewed."
+                : "{$domain->name} is not ready to be completed. ".(($invoice = $domain->unpaidInvoice()) ? "Invoice #{$invoice->number} is not paid yet: accept the order or record the payment first." : 'Accept its order first.')]);
         }
 
         $data = $request->validate(['expires_at' => 'required|date|after:today']);

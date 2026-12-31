@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
+import type { AxiosError } from 'axios';
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, FileText, MinusCircle, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, errorMessage, money } from '../api';
@@ -216,7 +217,10 @@ export function OrderDetailPage() {
     };
 
     const accept = useMutation({
-        mutationFn: async () => (await api.post<OrderDetail>(`/orders/${o?.id}/accept`, {
+        mutationFn: async (confirmUnpaid: boolean) => (await api.post<OrderDetail>(`/orders/${o?.id}/accept`, {
+            send_to_registrar: sendToRegistrar,
+            send_confirmation_email: sendConfirmationEmail,
+            confirm_unpaid: confirmUnpaid,
             run_module_create: runModuleCreate,
             send_welcome_email: sendWelcomeEmail,
             services: Object.keys(o?.setup ?? {}).map((id) => ({ id: Number(id), ...login(Number(id)), ...vpsFields(Number(id)) })),
@@ -231,7 +235,19 @@ export function OrderDetailPage() {
             qc.invalidateQueries({ queryKey: ['/domains'] });
             navigate('/admin/pending-orders');
         },
-        onError: (e) => alertDialog(errorMessage(e)),
+        onError: (e): void => {
+            // The invoice is still due: the order can be accepted anyway, once the admin agrees.
+            const unpaid = (e as AxiosError<{ errors?: Record<string, string[]> }>).response?.data?.errors?.confirm_unpaid?.[0];
+            if (unpaid) {
+                ask(`${unpaid} Accept the order anyway?`, () => { accept.mutate(true); });
+
+                return;
+            }
+
+            // A domain may have gone through before another one failed.
+            qc.invalidateQueries({ queryKey: ['/orders', String(o?.id)] });
+            void alertDialog(errorMessage(e));
+        },
     });
 
     const cancel = useMutation({
@@ -309,7 +325,7 @@ export function OrderDetailPage() {
                                 <FileText size={14} className="mr-1" /> {o.notes ? 'Edit notes' : 'Add notes'}
                             </Button>
                             {o.status === 'pending' && (
-                                <Button variant="primary" disabled={accept.isPending} onClick={() => accept.mutate()}>
+                                <Button variant="primary" disabled={accept.isPending} onClick={() => accept.mutate(false)}>
                                     {accept.isPending ? <Spinner className="mr-1 h-3.5 w-3.5 text-current" /> : <Check size={14} className="mr-1" />} {accept.isPending ? 'Accepting...' : 'Accept order'}
                                 </Button>
                             )}
@@ -731,7 +747,7 @@ export function OrderDetailPage() {
                             <Button
                                 variant="primary"
                                 disabled={accept.isPending}
-                                onClick={() => accept.mutate()}
+                                onClick={() => accept.mutate(false)}
                             >
                                 {accept.isPending ? <Spinner className="mr-1 h-3.5 w-3.5 text-current" /> : <Check size={14} className="mr-1" />} {accept.isPending ? 'Accepting...' : 'Accept Order'}
                             </Button>

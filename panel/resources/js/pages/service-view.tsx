@@ -346,6 +346,13 @@ function ServiceEditor({ s, onSelect, onBack }: { s: ServiceFull; onSelect: (id:
         onSuccess: (data) => { fresh(data); setNotice('Package changed on the server.'); },
         onError: (e) => alertDialog(errorMessage(e)),
     });
+    const markDone = useMutation({
+        mutationFn: async () => (await api.post<ServiceFull>(`/services/${s.id}/mark-done`)).data,
+        onSuccess: (data) => { fresh(data); setNotice('Setup marked as done. Nothing was changed on the server.'); },
+        onError: (e) => alertDialog(errorMessage(e)),
+    });
+    // A service still to be set up needs its account first.
+    const canMarkDone = ['failed', 'manual_required'].includes(s.provision_status) && (!!s.remote_id || !['pending', 'active'].includes(s.status));
     const usage = useMutation({
         mutationFn: async () => (await api.post<ServiceFull>(`/services/${s.id}/usage`)).data,
         onSuccess: fresh,
@@ -637,6 +644,18 @@ function ServiceEditor({ s, onSelect, onBack }: { s: ServiceFull; onSelect: (id:
                             <span className="text-xs font-semibold text-slate-500">Account:</span>
                             {s.remote_id ? <span className="font-mono">{s.remote_id}</span> : <span>Not provisioned</span>}
                             <Status value={s.provision_status} />
+                            {canMarkDone && (
+                                <button
+                                    type="button"
+                                    disabled={busy || markDone.isPending}
+                                    title="Clears this status in the panel only"
+                                    onClick={() => ask(`Mark the setup as done? This only changes the panel: nothing is sent to the server. First check on the server that ${account} is really ${s.status}.`, () => markDone.mutate())}
+                                    className="ui-btn ui-btn-secondary h-7 px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    {markDone.isPending ? <Spinner className="h-3 w-3" /> : null}
+                                    Mark as done
+                                </button>
+                            )}
                         </div>
                         {progress && <Progress label={progress.label} hint={progress.hint} />}
                         {s.provision_error && !progress && <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{s.provision_error}</p>}

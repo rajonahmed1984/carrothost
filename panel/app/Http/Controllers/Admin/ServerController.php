@@ -133,8 +133,8 @@ class ServerController extends Controller
 
     public function destroy(Server $server)
     {
-        if ($server->services()->whereIn('status', ['active', 'suspended'])->exists()) {
-            throw ValidationException::withMessages(['server' => 'This server still has live services. Deactivate it instead.']);
+        if ($live = $server->services()->whereIn('status', ['active', 'suspended'])->count()) {
+            throw ValidationException::withMessages(['server' => "{$server->name} still has {$live} active or suspended service(s), so it cannot be deleted. Deactivate it instead."]);
         }
 
         $server->delete();

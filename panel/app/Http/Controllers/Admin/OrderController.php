@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\ProvisionService;
 use App\Models\ActivityLog;
 use App\Models\Client;
+use App\Models\Domain;
 use App\Models\Order;
 use App\Models\Service;
 use App\Models\ServiceUpgrade;
@@ -13,13 +14,17 @@ use App\Provisioning\AccountCredentials;
 use App\Services\AdminNotifier;
 use App\Services\BillingService;
 use App\Services\CustomerMailer;
+use App\Services\DomainRegistrar;
 use App\Services\InvoiceActions;
 use App\Services\ServiceTools;
 use App\Support\DomainContact;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 class OrderController extends Controller
 {
@@ -118,12 +123,33 @@ class OrderController extends Controller
     /**
      * Sets up the services waiting for an admin, with the username, password and server chosen
      * on the order page. Without "Run Module Create" they are only marked active (set up by hand).
+     * Domains go to their registrar first with "Send to Registrar"; if one fails, nothing else is
+     * done and the order stays as it was, so it can be accepted again.
      */
-    public function accept(Request $request, Order $order, CustomerMailer $mailer)
+    public function accept(Request $request, Order $order, CustomerMailer $mailer, DomainRegistrar $registrar)
+    {
+        // Registering spends money, so two clicks must not run side by side.
+        $lock = Cache::lock("order-accept:{$order->id}", 600);
+        if (! $lock->get()) {
+            throw ValidationException::withMessages(['order' => 'This order is being accepted right now. Wait a moment, then reload the page.']);
+        }
+
+        try {
+            return $this->acceptOrder($request, $order->refresh(), $mailer, $registrar);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function acceptOrder(Request $request, Order $order, CustomerMailer $mailer, DomainRegistrar $registrar)
     {
         $data = $request->validate([
             'run_module_create' => 'boolean',
             'send_welcome_email' => 'boolean',
+            'send_to_registrar' => 'boolean',
+            'send_confirmation_email' => 'boolean',
+            // Set once the admin agreed to register domains whose invoice is still unpaid.
+            'confirm_unpaid' => 'boolean',
             'services' => 'array',
             'services.*.id' => 'required|integer',
             // Hosting usernames are checked below; a VPS login can be root, ubuntu, Administrator...
@@ -145,6 +171,11 @@ class OrderController extends Controller
         $runModule = $request->boolean('run_module_create', true);
         $welcome = $request->boolean('send_welcome_email', true);
         $chosen = collect($data['services'] ?? [])->keyBy('id');
+        $number = $order->order_number ?: $order->id;
+
+        if (in_array($order->status, ['cancelled', 'fraud'], true)) {
+            throw ValidationException::withMessages(['order' => "Order #{$number} is marked {$order->status}, so it cannot be accepted. Set it back to Pending first."]);
+        }
 
         // Accepting sets up everything not set up yet, paid or not: services waiting for
         // acceptance, and ones still waiting on the first payment or on an admin. Paying later does not
@@ -156,9 +187,11 @@ class OrderController extends Controller
                 ->orWhere(fn ($q) => $q->whereNull('remote_id')->whereIn('provision_status', ['none', 'manual_required', 'failed'])))
             ->get();
 
+        // Domains not registered, transferred or recorded by hand yet.
+        $domains = $order->domains()->with('client')->where('status', 'pending')->where('provision_status', '!=', 'done')->get();
         $upgrades = $this->upgradesOf($order)->where('status', 'pending');
 
-        if ($waiting->isEmpty() && $upgrades->isNotEmpty()) {
+        if ($waiting->isEmpty() && $domains->isEmpty() && $upgrades->isNotEmpty()) {
             $order->update(['status' => 'active']);
             foreach ($upgrades as $upgrade) {
                 app(ServiceTools::class)->applyAccepted($upgrade);
@@ -168,8 +201,9 @@ class OrderController extends Controller
             return $this->show($order->refresh());
         }
 
-        if ($waiting->isEmpty()) {
-            throw ValidationException::withMessages(['order' => 'Everything in this order is already set up or being set up.']);
+        // A pending order with nothing left to do (its domain was registered by hand, say) is just accepted.
+        if ($waiting->isEmpty() && $domains->isEmpty() && $order->status !== 'pending') {
+            throw ValidationException::withMessages(['order' => $this->nothingToAccept($order)]);
         }
 
         foreach ($waiting as $service) {
@@ -190,6 +224,8 @@ class OrderController extends Controller
                 throw ValidationException::withMessages(["services.{$service->id}.username" => "The username {$username} is already used by another account."]);
             }
         }
+
+        $this->fulfilDomains($order, $domains, $data, $registrar);
 
         $order->update(['status' => 'active']);
 
@@ -237,19 +273,86 @@ class OrderController extends Controller
             }
         }
 
-        $registrars = collect($data['domains'] ?? [])->keyBy('id');
-        foreach ($order->domains as $domain) {
-            $domain->update([
-                'status' => 'active',
-                ...$registrars->has($domain->id) ? ['registrar' => $registrars[$domain->id]['registrar'] ?? null] : [],
-            ]);
-        }
-
         ActivityLog::record('order.accepted', $order);
-        $mailer->orderAccepted($order);
+        if ($request->boolean('send_confirmation_email', true)) {
+            $mailer->orderAccepted($order);
+        }
         app(AdminNotifier::class)->orderAccepted($order);
 
-        return $this->show($order);
+        return $this->show($order->refresh());
+    }
+
+    /**
+     * Saves the registrar chosen for each domain and, when asked, registers or transfers it there.
+     * One not sent stays pending and shows as waiting for an admin.
+     *
+     * @param  Collection<int, Domain>  $domains
+     */
+    private function fulfilDomains(Order $order, Collection $domains, array $data, DomainRegistrar $registrar): void
+    {
+        $picks = collect($data['domains'] ?? [])->keyBy('id');
+        foreach ($domains as $domain) {
+            if ($picks->has($domain->id)) {
+                $domain->registrar = $picks[$domain->id]['registrar'] ?? null;
+            }
+        }
+
+        // Without a registrar the domain is handled by hand.
+        $send = ($data['send_to_registrar'] ?? false) ? $domains->filter(fn (Domain $d) => (bool) $d->registrar) : collect();
+
+        // Everything is checked before the first one is sent, since sending cannot be undone.
+        $contacts = [];
+        foreach ($send as $domain) {
+            if ($gaps = DomainContact::gaps($domain)) {
+                throw ValidationException::withMessages(['domains' => "{$domain->name} cannot go to the registrar yet. Missing: ".implode(', ', $gaps).'. Fill these in, or untick Send to Registrar.']);
+            }
+            if ($domain->action === 'transfer' && ! $domain->epp_code) {
+                throw ValidationException::withMessages(['domains' => "{$domain->name} has no EPP (auth) code, so the transfer cannot start. Add it on the domain page, or untick Send to Registrar."]);
+            }
+            $contacts[$domain->id] = DomainContact::validate(new Request(['contact' => DomainContact::defaults($domain->client)]));
+        }
+
+        $unpaid = $order->invoices()->where('status', 'unpaid')->get();
+        if ($send->isNotEmpty() && $unpaid->isNotEmpty() && ! ($data['confirm_unpaid'] ?? false)) {
+            $due = $unpaid->map(fn ($i) => "#{$i->number} ({$i->currency} ".number_format((float) app(BillingService::class)->balanceDue($i), 2).' due)')->implode(', ');
+            throw ValidationException::withMessages(['confirm_unpaid' => ($unpaid->count() > 1 ? "Invoices {$due} are" : "Invoice {$due} is")
+                .' not paid yet. Sending '.$send->pluck('name')->implode(', ').' to the registrar now spends your registrar balance.']);
+        }
+
+        foreach ($domains as $domain) {
+            $domain->save();
+            if (! $send->contains('id', $domain->id)) {
+                $domain->update(['provision_status' => 'manual_required']);
+
+                continue;
+            }
+
+            try {
+                if ($registrar->orderId($domain, fresh: true)) {
+                    // Already there, for example when an earlier try timed out: never pay for it twice.
+                    $domain->update(['provision_status' => 'done']);
+                    $registrar->syncToPanel($domain);
+                } elseif ($domain->action === 'transfer') {
+                    $registrar->transfer($domain, $contacts[$domain->id], $domain->epp_code);
+                } else {
+                    $registrar->register($domain, $contacts[$domain->id], max(1, (int) $domain->years));
+                }
+            } catch (RuntimeException $e) {
+                throw ValidationException::withMessages(['domains' => "{$domain->name} was not ".($domain->action === 'transfer' ? 'transferred' : 'registered').", so the order was not accepted. {$e->getMessage()} Fix this and accept again, or untick Send to Registrar to handle the domain by hand."]);
+            }
+        }
+    }
+
+    /** Why there is nothing to accept, item by item. */
+    private function nothingToAccept(Order $order): string
+    {
+        $items = [
+            ...$order->services()->with('product')->get()->map(fn (Service $s) => ($s->domain ?: $s->product?->name ?: 'Service').' is '
+                .(in_array($s->provision_status, ['queued', 'running'], true) ? 'being set up' : $s->status)),
+            ...$order->domains()->get()->map(fn (Domain $d) => "{$d->name} is ".($d->status === 'pending' ? 'waiting at the registrar' : $d->status)),
+        ];
+
+        return 'Order #'.($order->order_number ?: $order->id).' is already accepted and has nothing left to set up'.($items ? ': '.implode(', ', $items) : '').'.';
     }
 
     /** @return \Illuminate\Support\Collection<int, ServiceUpgrade> */

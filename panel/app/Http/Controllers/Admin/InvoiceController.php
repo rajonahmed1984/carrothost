@@ -131,13 +131,15 @@ class InvoiceController extends Controller
         $data = $request->validate(['action' => 'required|in:apply,remove', 'amount' => 'required_if:action,apply|nullable|numeric|min:0.01']);
 
         if ($invoice->status !== 'unpaid') {
-            throw ValidationException::withMessages(['amount' => 'Credit can only be changed on an unpaid invoice.']);
+            throw ValidationException::withMessages(['amount' => "Invoice #{$invoice->number} is {$invoice->status}. Credit can only be changed on an unpaid invoice."]);
         }
 
         if ($data['action'] === 'apply') {
             $used = $credits->applyToInvoice($invoice, number_format((float) $data['amount'], 2, '.', ''));
             if (bccomp($used, '0', 2) <= 0) {
-                throw ValidationException::withMessages(['amount' => 'No credit could be applied. Check the client has credit and the invoice has a balance.']);
+                throw ValidationException::withMessages(['amount' => bccomp((string) $invoice->client->credit_balance, '0', 2) <= 0
+                    ? 'No credit was applied: this client has no credit balance.'
+                    : "No credit was applied: invoice #{$invoice->number} has nothing left to pay."]);
             }
         } else {
             // Kept on the account: re-applying it would put it straight back on this invoice.
@@ -213,10 +215,10 @@ class InvoiceController extends Controller
         $template = $request->validate(['template' => 'required|in:created,reminder,paid'])['template'];
 
         if ($template === 'paid' && $invoice->status !== 'paid') {
-            throw ValidationException::withMessages(['template' => 'The payment confirmation is only for a paid invoice.']);
+            throw ValidationException::withMessages(['template' => "Invoice #{$invoice->number} is {$invoice->status}, so a payment confirmation cannot be sent. It is only for a paid invoice."]);
         }
         if ($template === 'reminder' && $invoice->status !== 'unpaid') {
-            throw ValidationException::withMessages(['template' => 'A reminder is only for an unpaid invoice.']);
+            throw ValidationException::withMessages(['template' => "Invoice #{$invoice->number} is {$invoice->status}, so there is nothing to remind about."]);
         }
 
         $invoice->load('client', 'items');
@@ -263,7 +265,7 @@ class InvoiceController extends Controller
     public function cancel(Invoice $invoice, InvoiceActions $actions)
     {
         if ($invoice->status !== 'unpaid' || $invoice->payments()->exists()) {
-            throw ValidationException::withMessages(['invoice' => 'Only an unpaid invoice with no payments can be cancelled.']);
+            throw ValidationException::withMessages(['invoice' => $invoice->lockedReason().', so it cannot be cancelled. Only an unpaid invoice with no payments can be.']);
         }
 
         $actions->cancel($invoice);
@@ -287,7 +289,7 @@ class InvoiceController extends Controller
     public function update(Request $request, Invoice $invoice)
     {
         if ($invoice->status !== 'unpaid' || $invoice->payments()->exists()) {
-            throw ValidationException::withMessages(['invoice' => 'Only an unpaid invoice with no payments can be edited.']);
+            throw ValidationException::withMessages(['invoice' => $invoice->lockedReason().', so it cannot be edited. Only an unpaid invoice with no payments can be.']);
         }
 
         $data = $request->validate([

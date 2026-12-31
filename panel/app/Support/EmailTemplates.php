@@ -148,6 +148,8 @@ class EmailTemplates
                 'body' => $hello.'<p>{$staff_name} replied to your ticket <strong>#{$ticket_number}</strong>:</p><div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px;">{$ticket_message}</div><p>Reply from your client area if you need anything else.</p>'.$sign,
                 'fields' => ['ticket_number', 'ticket_subject', 'ticket_message', 'ticket_status', 'staff_name', 'ticket_link'],
             ],
+            /* ---------- Greetings (Admin > System > Greetings) ---------- */
+            ...GreetingTemplates::definitions(),
         ];
     }
 
@@ -204,7 +206,7 @@ class EmailTemplates
         return [
             'subject' => $saved['subject'] ?? $definition['subject'],
             'body' => $saved['body'] ?? $definition['body'],
-            'is_active' => ($definition['locked'] ?? false) ? true : (bool) ($saved['is_active'] ?? true),
+            'is_active' => ($definition['locked'] ?? false) ? true : (bool) ($saved['is_active'] ?? $definition['default_active'] ?? true),
             'customized' => $saved !== null && ($saved['subject'] !== null || $saved['body'] !== null),
         ];
     }
@@ -223,7 +225,7 @@ class EmailTemplates
             'client_name' => 'Md Shoriful Islam', 'client_first_name' => 'Md', 'client_email' => 'customer@example.com', 'client_company' => 'Example Ltd',
             'order_number' => '1042', 'order_items' => $items, 'invoice_number' => '10021', 'invoice_items' => $items, 'invoice_total' => 'BDT 8,599.18',
             'invoice_balance' => 'BDT 8,599.18', 'invoice_due_date' => now()->addDays(7)->format('d M Y'), 'invoice_link' => url('invoices/1'), 'invoice_pay_link' => url('pay/sample'),
-            'code' => '482913', 'expiry_minutes' => '10', 'reset_link' => url('reset-password/sample'), 'user_name' => 'Rahim Uddin', 'password_action' => 'Set', 'password_action_lower' => 'set',
+            'year' => (string) now()->year, 'code' => '482913', 'expiry_minutes' => '10', 'reset_link' => url('reset-password/sample'), 'user_name' => 'Rahim Uddin', 'password_action' => 'Set', 'password_action_lower' => 'set',
             'service_product_name' => 'Shared Hosting - Standard', 'service_domain' => 'example.com', 'service_username' => 'example',
             'service_panel_url' => 'https://server.example.com:2083', 'service_server_hostname' => 'server.example.com', 'service_link' => url('services/1'),
             'domain_name' => 'example.com', 'domain_expiry_date' => now()->addDays(30)->format('d M Y'), 'days_left' => '30', 'domain_link' => url('domains/1'),

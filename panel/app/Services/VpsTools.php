@@ -80,10 +80,11 @@ class VpsTools
         $allowed = $who === 'admin' ? self::ADMIN_ACTIONS : self::clientActions($service);
 
         if (! in_array($action, $allowed, true)) {
-            throw ValidationException::withMessages(['vps' => 'That action is not available.']);
+            throw ValidationException::withMessages(['vps' => $who === 'admin' ? 'That action is not available.' : 'This action is not available on your plan. Open a ticket if you need it.']);
         }
         if ($who === 'client' && $service->status !== 'active') {
-            throw ValidationException::withMessages(['vps' => 'This VPS is '.$service->status.'. Pay any overdue invoice or open a ticket.']);
+            $invoice = $service->unpaidInvoice();
+            throw ValidationException::withMessages(['vps' => "This VPS is {$service->status}. ".($invoice ? "Invoice {$invoice->number} is unpaid: pay it, or open a ticket if you need help." : 'Open a ticket if you need help.')]);
         }
         $allowedImages = $service->product->allowedImages();
         if ($who === 'client' && $action === 'reinstall' && $allowedImages && ! in_array($input['image'] ?? null, $allowedImages, true)) {

@@ -216,6 +216,18 @@ Artisan::command('security:check', function (App\Services\Security\AuditVerifier
     return $failed ? 1 : 0;
 })->purpose('Check the live security settings');
 
+Artisan::command('greetings:send', function (App\Services\GreetingService $greetings) {
+    try {
+        $started = $greetings->startDue();
+        $sent = $greetings->sendBatch();
+    } catch (Throwable $e) {
+        ActivityLog::record('automation.failed', context: ['task' => 'greetings', 'error' => mb_strimwidth($e->getMessage(), 0, 300, '...')]);
+
+        throw $e;
+    }
+    $this->info("greetings: {$started} started, {$sent} sent");
+})->purpose('Start the greetings due today and send the next few greeting emails');
+
 // Proves cron is calling the scheduler; Settings > Automation warns when this goes stale.
 Schedule::call(fn () => Illuminate\Support\Facades\Cache::put('scheduler.heartbeat', now()->toISOString(), now()->addDay()))->everyMinute()->name('scheduler-heartbeat');
 
@@ -241,3 +253,5 @@ Schedule::command('clients:sync-status')->dailyAt('02:45');
 Schedule::command('tickets:auto-close')->dailyAt('03:00');
 // Shared hosting has no long-running worker, so cron drains the queue each minute.
 Schedule::command('queue:work --stop-when-empty --max-time=50')->everyMinute()->withoutOverlapping();
+// After the queue, so a big greeting never delays setting up an account.
+Schedule::command('greetings:send')->everyMinute()->withoutOverlapping(10);

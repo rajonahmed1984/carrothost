@@ -9,13 +9,13 @@ const RichEditor = lazy(() => import('../editor'));
 
 type Row = { key: string; name: string; description: string; group: string; locked: boolean; subject: string; is_active: boolean; customized: boolean };
 type Group = { key: string; name: string; templates: Row[] };
-type Detail = Row & { body: string; fields: string[]; required: string[]; default: { subject: string; body: string } };
+type Detail = Row & { body: string; fields: string[]; required: string[]; greeting: { date: string | null } | null; default: { subject: string; body: string } };
 
 const groupIcons: Record<string, ReactNode> = {
     general: <Users size={16} />, product: <Package size={16} />, domain: <Globe size={16} />, invoice: <FileText size={16} />, support: <Headset size={16} />,
 };
 
-function Switch({ on, disabled, onChange, name }: { on: boolean; disabled?: boolean; onChange: (on: boolean) => void; name: string }) {
+export function Switch({ on, disabled, onChange, name }: { on: boolean; disabled?: boolean; onChange: (on: boolean) => void; name: string }) {
     return (
         <button type="button" role="switch" aria-checked={on} aria-label={name} disabled={disabled} onClick={() => onChange(!on)}
             className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition disabled:cursor-not-allowed disabled:opacity-60 ${on ? 'bg-emerald-500' : 'bg-slate-300'}`}>
@@ -88,7 +88,7 @@ export function EmailTemplatesSection() {
     );
 }
 
-function TemplateEditor({ templateKey, onClose }: { templateKey: string; onClose: () => void }) {
+export function TemplateEditor({ templateKey, onClose }: { templateKey: string; onClose: () => void }) {
     const query = useQuery({ queryKey: ['email-template', templateKey], queryFn: async () => (await api.get<Detail>(`/settings/email-templates/${templateKey}`)).data, gcTime: 0 });
 
     return (
@@ -109,6 +109,7 @@ function EditorForm({ t, onClose }: { t: Detail; onClose: () => void }) {
     const refresh = (data: Detail) => {
         qc.setQueryData(['email-template', t.key], data);
         qc.invalidateQueries({ queryKey: ['email-templates'] });
+        qc.invalidateQueries({ queryKey: ['greetings'] });
     };
     const save = useMutation({ mutationFn: async () => (await api.put<Detail>(`/settings/email-templates/${t.key}`, { subject, body, is_active: active })).data, onSuccess: (data) => { refresh(data); onClose(); } });
     const reset = useMutation({ mutationFn: async () => (await api.delete<Detail>(`/settings/email-templates/${t.key}`)).data, onSuccess: refresh, onError: (e) => alertDialog(errorMessage(e)) });
@@ -151,7 +152,9 @@ function EditorForm({ t, onClose }: { t: Detail; onClose: () => void }) {
 
                 <ErrorNote error={save.error} />
                 <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4">
-                    {t.locked
+                    {t.greeting
+                        ? <span className="text-xs text-slate-500">Saving sends nothing. It goes out from the Greetings page.</span>
+                        : t.locked
                         ? <span className="inline-flex items-center gap-1.5 text-xs text-slate-500"><Lock size={13} /> Always sent: customers need it to sign in.</span>
                         : <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700"><Switch name="Send this email" on={active} onChange={setActive} /> Send this email</label>}
                     <span className="flex-1" />

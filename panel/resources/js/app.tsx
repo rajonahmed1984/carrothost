@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api, background, basePath, setDefaultCurrency } from './api';
 import { ActivityPage } from './pages/system';
+import { GreetingsPage } from './pages/greetings';
 import { GatewaysPage } from './pages/gateways';
 import { ClientsPage, OrdersPage } from './pages/sales';
 import { DashboardPage } from './pages/dashboard';
@@ -73,6 +74,7 @@ const navSections: { title: string; items: NavItem[] }[] = [
         title: 'System',
         items: [
             { to: '/admin/settings', label: 'Settings', end: true },
+            { to: '/admin/greetings', label: 'Greetings' },
             { to: '/admin/vps-profit', label: 'VPS Profit' },
             { to: '/admin/activity', label: 'Activity Log' },
             { to: '/admin/users', label: 'Users' },
@@ -279,6 +281,7 @@ function Shell({ me }: { me: Me }) {
                         <Route path="/admin/products-pricing/new" element={<ProductEditPage />} />
                         <Route path="/admin/products-pricing/:id" element={<ProductEditPage />} />
                         <Route path="/admin/domain-pricing" element={<TldsPage />} />
+                        <Route path="/admin/greetings" element={<GreetingsPage />} />
                         <Route path="/admin/vps-profit" element={<VpsProfitPage />} />
                         <Route path="/admin/products/*" element={<MovedTo from="/admin/products" to="/admin/products-pricing" />} />
                         <Route path="/admin/tlds" element={<MovedTo from="/admin/tlds" to="/admin/domain-pricing" />} />

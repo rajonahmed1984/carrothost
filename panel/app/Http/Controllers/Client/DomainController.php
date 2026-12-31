@@ -149,7 +149,7 @@ class DomainController extends Controller
         if ($this->manageable($domain)) {
             $this->atRegistrar(fn () => $registrar->setNameservers($domain, $list), 'nameservers');
         } elseif (! in_array($domain->status, ['pending'], true)) {
-            throw ValidationException::withMessages(['nameservers' => 'Nameservers can only be changed on an active domain.']);
+            throw ValidationException::withMessages(['nameservers' => "{$domain->name} is {$this->statusLabel($domain)}, so its nameservers cannot be changed here."]);
         }
 
         $domain->forceFill(['nameservers' => $list])->save();
@@ -238,7 +238,10 @@ class DomainController extends Controller
         $domain = $this->own($request, $id);
 
         if (! $this->renewable($domain)) {
-            throw ValidationException::withMessages(['domain' => 'This domain cannot be renewed here. Contact support.']);
+            throw ValidationException::withMessages(['domain' => match (true) {
+                $domain->status !== 'pending' && $domain->expires_at === null => "We do not have an expiry date for {$domain->name} yet, so it cannot be renewed here. Contact support.",
+                default => "{$domain->name} is {$this->statusLabel($domain)}, so it cannot be renewed here.".(($invoice = $domain->unpaidInvoice()) ? " Invoice {$invoice->number} is unpaid." : ' Contact support if you need help.'),
+            }]);
         }
 
         $options = collect($this->renewOptions($domain))->keyBy('years');
@@ -286,7 +289,9 @@ class DomainController extends Controller
         $domain = $this->own($request, $id);
 
         if ($domain->action !== 'transfer' || $domain->status !== 'pending') {
-            throw ValidationException::withMessages(['auth_code' => 'Only a pending transfer takes an auth code.']);
+            throw ValidationException::withMessages(['auth_code' => $domain->action !== 'transfer'
+                ? "{$domain->name} is not a transfer, so it needs no auth code."
+                : "The transfer of {$domain->name} is no longer pending, so the auth code cannot be changed."]);
         }
 
         $domain->forceFill(['epp_code' => $request->validate(['auth_code' => 'required|string|min:4|max:255'])['auth_code']])->save();
@@ -308,7 +313,10 @@ class DomainController extends Controller
         $domain = $this->own($request, $id);
 
         if (! $this->manageable($domain)) {
-            throw ValidationException::withMessages(['registrar' => 'This can only be changed once the domain is active at the registrar.']);
+            $invoice = $domain->unpaidInvoice();
+            throw ValidationException::withMessages(['registrar' => in_array($domain->status, ['active', 'grace'], true)
+                ? "{$domain->name} is managed by our team, so this cannot be changed here. Open a ticket and we will do it."
+                : "{$domain->name} is {$this->statusLabel($domain)}. This can only be changed once the domain is active.".($invoice ? " Invoice {$invoice->number} is unpaid." : '')]);
         }
 
         return $domain;
@@ -317,6 +325,11 @@ class DomainController extends Controller
     private function manageable(Domain $domain): bool
     {
         return in_array($domain->status, ['active', 'grace'], true) && $domain->registrar && config("billing.registrars.{$domain->registrar}");
+    }
+
+    private function statusLabel(Domain $domain): string
+    {
+        return str_replace('_', ' ', $domain->status);
     }
 
     private function renewable(Domain $domain): bool
