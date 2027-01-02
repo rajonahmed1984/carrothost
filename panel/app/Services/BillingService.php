@@ -350,12 +350,17 @@ class BillingService
             default => 'queued',
         };
 
+        // Accepted before it was paid, and later terms were invoiced meanwhile: this pays the first term
+        // only, so keep to those dates instead of starting a new cycle today and billing them twice.
+        $billedAhead = $service->next_due_date && $service->renewal_invoiced_for?->greaterThan($service->next_due_date);
+        $from = $billedAhead ? $service->next_due_date->copy() : now();
+
         $service->update([
             // Paid is not set up: a service waiting for an admin (acceptance or manual setup) stays
             // Pending until it is accepted. One being created now is Active.
             ...$alreadySetUp || $provision === 'queued' ? ['status' => 'active'] : [],
-            'next_due_date' => now()->addMonthsNoOverflow($this->cycleMonths($service->cycle))->toDateString(),
-            'renewal_invoiced_for' => null,
+            'next_due_date' => $from->addMonthsNoOverflow($this->cycleMonths($service->cycle))->toDateString(),
+            'renewal_invoiced_for' => $billedAhead ? $service->renewal_invoiced_for : null,
             ...$alreadySetUp ? [] : ['provision_status' => $provision],
         ]);
 

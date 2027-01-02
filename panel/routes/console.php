@@ -7,7 +7,18 @@ use App\Services\TicketService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 
-Artisan::command('billing:renewals', function (RenewalService $renewals) {
+Artisan::command('billing:renewals {--dry-run : List the service invoices it would raise, and change nothing}', function (RenewalService $renewals) {
+    if ($this->option('dry-run')) {
+        $rows = $renewals->servicesToBill();
+        $this->table(['Service', 'Client', 'Domain', 'Status', 'Cycle', 'Amount', 'Invoices', 'Due dates'], array_map(fn ($r) => [
+            $r['service']->id, $r['service']->client?->name, $r['service']->domain, $r['service']->status, $r['service']->cycle,
+            $r['service']->recurring_amount, count($r['terms']), implode(', ', array_map(fn ($t) => $t->format('d/m/Y'), $r['terms'])),
+        ], $rows));
+        $this->info(array_sum(array_map(fn ($r) => count($r['terms']), $rows)).' service invoice(s) would be created. Domains are not listed.');
+
+        return;
+    }
+
     try {
         $count = $renewals->generateInvoices();
     } catch (Throwable $e) {

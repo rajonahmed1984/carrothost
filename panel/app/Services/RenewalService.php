@@ -19,34 +19,26 @@ class RenewalService
 
     public function __construct(private BillingService $billing) {}
 
-    /** Raises each renewal invoice once per due date, so cron can run as often as it likes. */
+    /**
+     * Raises one renewal invoice per billing term, so cron can run as often as it likes. An unpaid
+     * invoice does not stop the next term's: a service is billed every cycle until it is ended.
+     */
     public function generateInvoices(): int
     {
-        $cutoff = now()->addDays(config('billing.renewal_notice_days'))->toDateString();
         $count = 0;
 
-        $services = Service::with(['client', 'product'])
-            ->whereIn('status', ['active', 'suspended'])
-            // Ending on the due date (set to terminate, or an accepted cancellation): not billed again.
-            ->where('terminate_end_of_cycle', false)
-            ->whereNull('cancellation_accepted_at')
-            ->whereDate('next_due_date', '<=', $cutoff)
-            ->get();
+        foreach ($this->servicesToBill() as ['service' => $service, 'terms' => $terms]) {
+            foreach ($terms as $term) {
+                $this->billing->createInvoice($service->client, [BillingPeriod::line([
+                    'description' => "Renewal: {$service->product->name}".($service->domain ? " - {$service->domain}" : ''),
+                    'amount' => $service->recurring_amount,
+                    'kind' => 'renewal',
+                    'service_id' => $service->id,
+                ], BillingPeriod::forCycle($service->cycle, $term))], $term);
 
-        foreach ($services as $service) {
-            if ($service->renewal_invoiced_for?->equalTo($service->next_due_date)) {
-                continue;
+                $service->update(['renewal_invoiced_for' => $term->toDateString()]);
+                $count++;
             }
-
-            $this->billing->createInvoice($service->client, [BillingPeriod::line([
-                'description' => "Renewal: {$service->product->name}".($service->domain ? " - {$service->domain}" : ''),
-                'amount' => $service->recurring_amount,
-                'kind' => 'renewal',
-                'service_id' => $service->id,
-            ], BillingPeriod::forCycle($service->cycle, $service->next_due_date))], $service->next_due_date);
-
-            $service->update(['renewal_invoiced_for' => $service->next_due_date]);
-            $count++;
         }
 
         // Domains are billed further ahead than services: 30 days before expiry by default.
@@ -71,6 +63,60 @@ class RenewalService
         }
 
         return $count;
+    }
+
+    /**
+     * Each service with terms to invoice now, and the start dates of those terms. Changes nothing.
+     *
+     * @return list<array{service: Service, terms: list<CarbonInterface>}>
+     */
+    public function servicesToBill(): array
+    {
+        $cutoff = now()->addDays(config('billing.renewal_notice_days'))->toDateString();
+
+        return Service::with(['client', 'product'])
+            ->whereIn('status', ['active', 'suspended'])
+            // Ending on the due date (set to terminate, or an accepted cancellation): not billed again.
+            ->where('terminate_end_of_cycle', false)
+            ->whereNull('cancellation_accepted_at')
+            ->whereDate('next_due_date', '<=', $cutoff)
+            ->get()
+            ->map(fn (Service $service) => ['service' => $service, 'terms' => $this->uninvoicedTerms($service, $cutoff)])
+            ->filter(fn (array $row) => $row['terms'] !== [])
+            ->values()->all();
+    }
+
+    /**
+     * Terms from the next due date (the oldest unpaid one) up to the cutoff that have no invoice yet.
+     * A term invoiced once stays so even when an admin cancels or deletes its invoice.
+     *
+     * @return list<CarbonInterface>
+     */
+    private function uninvoicedTerms(Service $service, string $cutoff): array
+    {
+        $months = (int) config("billing.cycles.{$service->cycle}");
+        $invoicedFor = $service->renewal_invoiced_for?->toDateString();
+        $terms = [];
+
+        // Steps one cycle at a time, the same way each payment moves the due date on.
+        for ($term = $service->next_due_date->copy(); $term->toDateString() <= $cutoff; $term = $term->copy()->addMonthsNoOverflow($months)) {
+            $terms[] = $term;
+            if ($term->toDateString() === $invoicedFor) {
+                $terms = []; // invoiced up to and including this one
+            }
+            if ($months <= 0) {
+                break; // no cycle, so there is no next term
+            }
+        }
+
+        if ($terms === []) {
+            return [];
+        }
+
+        $billed = InvoiceItem::where('service_id', $service->id)->where('kind', 'renewal')->whereNotNull('period_start')
+            ->get(['id', 'period_start'])->map(fn (InvoiceItem $item) => $item->period_start->toDateString())->all();
+
+        return array_values(array_filter($terms, fn (CarbonInterface $term) => ! in_array($term->toDateString(), $billed, true)));
     }
 
     /**
